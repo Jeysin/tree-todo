@@ -215,9 +215,10 @@ interface TodoState {
   revealNode: (id: string) => Promise<void>;
   undo: () => Promise<void>;
   redo: () => Promise<void>;
-  // 节点复制 / 粘贴（文档内 + 跨文档）
+  // 节点复制 / 剪切 / 粘贴（文档内 + 跨文档）
   refreshClipboard: () => Promise<void>;
   copyNodes: (ids: string[]) => Promise<void>;
+  cutNodes: (ids: string[]) => Promise<void>;
   pasteNodes: (parentId: string) => Promise<void>;
   // 导入导出（v0.5：文档 / 目录 / 全部）
   exportDocument: (id: string, name: string) => Promise<void>;
@@ -418,7 +419,7 @@ export const useTodoStore = create<TodoState>((set, get) => ({
     }
   },
 
-  // ── 节点复制 / 粘贴 ──
+  // ── 节点复制 / 剪切 / 粘贴 ──
   /** 启动时同步 Rust 侧剪贴板状态（进程内跨文档保留，重启后为空）。 */
   async refreshClipboard() {
     try {
@@ -443,6 +444,28 @@ export const useTodoStore = create<TodoState>((set, get) => ({
     } catch (e) {
       console.error('copyNodes failed:', e);
       get().showToast(errMsg(e, t('复制失败')));
+    }
+  },
+
+  /** 剪切整棵子树：快照写入剪贴板后立即从当前文档删除；粘贴仍走 pasteNodes。 */
+  async cutNodes(ids) {
+    if (ids.length === 0) {
+      get().showToast(t('请先选中要剪切的节点'));
+      return;
+    }
+    // 根任务可复制但不可剪切；与删除一样，选区里只要含根就整体拒绝。
+    if (ids.some(id => get().nodes[id]?.parentId === null)) {
+      get().showToast(t('根任务不可剪切'));
+      return;
+    }
+    try {
+      const result = await ipc.cutNodes(ids);
+      set({ clipboard: result.info });
+      get().applyAffected(result);
+      get().showToast(t('已剪切「{name}」· 撤销', { name: result.info.summary }), true);
+    } catch (e) {
+      console.error('cutNodes failed:', e);
+      get().showToast(errMsg(e, t('剪切失败')));
     }
   },
 

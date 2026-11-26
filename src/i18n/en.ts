@@ -19,6 +19,7 @@ export const EN: Record<string, string> = {
   '删除': 'Delete',
   '删除失败': 'Failed to delete',
   '复制失败': 'Failed to copy',
+  '剪切失败': 'Failed to cut',
   '粘贴失败': 'Failed to paste',
   '导出失败': 'Failed to export',
   '导入失败': 'Failed to import',
@@ -52,19 +53,22 @@ export const EN: Record<string, string> = {
   '清空失败': 'Failed to empty trash',
   '回收站已清空': 'Trash emptied',
 
-  // ── 节点复制 / 粘贴 ──
+  // ── 节点复制 / 剪切 / 粘贴 ──
   '请先选中要复制的节点': 'Select a node to copy first',
+  '请先选中要剪切的节点': 'Select a node to cut first',
   '请先选中要粘贴到的节点': 'Select a node to paste into first',
   '剪贴板为空，请先复制节点': 'Clipboard is empty. Copy nodes first',
   '请先复制节点': 'Copy nodes first',
   '其他文档': 'another document',
   '来自「{name}」：{summary}（共 {n} 个节点）': 'From "{name}": {summary} ({n} nodes)',
   '已复制「{name}」': 'Copied "{name}"',
+  '已剪切「{name}」· 撤销': 'Cut "{name}" · Undo',
   '（共 {n} 个节点）': '({n} nodes)',
   '已粘贴 {n} 个节点 · 撤销': 'Pasted {n} nodes · Undo',
   '已删除「{name}」· 撤销': 'Deleted "{name}" · Undo',
   '已删除 · 撤销': 'Deleted · Undo',
   '根任务不可删除': 'The root task cannot be deleted',
+  '根任务不可剪切': 'The root task cannot be cut',
   '已关闭「隐藏已完成」以定位该节点': 'Turned off "Hide completed" to locate this node',
 
   // ── 导出 / 导入 ──
@@ -96,6 +100,7 @@ export const EN: Record<string, string> = {
   // ── 右键菜单 / 快捷键说明 ──
   '查看详情': 'View details',
   '复制节点（含子树）': 'Copy node (with subtree)',
+  '剪切节点（含子树）': 'Cut node (with subtree)',
   '粘贴为子节点': 'Paste as child',
   '复制 Prompt': 'Copy Prompt',
   '复制 Prompt（带回执）': 'Copy Prompt (with receipt)',

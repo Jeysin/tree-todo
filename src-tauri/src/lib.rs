@@ -254,6 +254,7 @@ pub fn run() {
             commands::undo,
             commands::redo,
             commands::copy_nodes,
+            commands::cut_nodes,
             commands::paste_nodes,
             commands::clipboard_info,
             commands::list_trash,

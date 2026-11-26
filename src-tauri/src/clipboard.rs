@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use crate::db::queries;
 use crate::error::{AppError, AppResult};
-use crate::model::{Node, NodeStatus};
+use crate::model::{Affected, Node, NodeStatus};
 
 /// 与 `queries::next_position` 的步长保持一致：多个顶层节点依次追加到目标末尾。
 const POSITION_STEP: f64 = 1024.0;
@@ -58,7 +58,17 @@ pub struct ClipboardInfo {
     pub source_doc_name: String,
 }
 
-/// 应用内节点剪贴板：一次复制 = 若干棵完整子树。
+/// `cut_nodes` 专属返回：剪贴板摘要 + 统一的受影响快照。
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CutResult {
+    pub info: ClipboardInfo,
+    /// 展平为 `upserted` / `removed`，与其他变更类 command 共用同一个合并入口。
+    #[serde(flatten)]
+    pub affected: Affected,
+}
+
+/// 应用内节点剪贴板：一次复制 / 剪切 = 若干棵完整子树。
 #[derive(Debug, Clone)]
 pub struct Clipboard {
     /// DFS 前序（父先子），同级按 `position` 排序，可直接顺序插入。
@@ -508,6 +518,31 @@ mod tests {
         assert!(v.get("upserted").is_some());
         assert!(v.get("removed").is_some());
         assert!(v.get("new_ids").is_none());
+    }
+
+    /// CP10：cut_nodes 的返回同样是「info + 展平的 affected」，前端才能一次合并。
+    #[test]
+    fn c10_cut_result_serializes_flat_affected() {
+        let result = CutResult {
+            info: ClipboardInfo {
+                node_count: 1,
+                total_count: 3,
+                summary: "A".to_string(),
+                source_doc_id: "d1".to_string(),
+                source_doc_name: "文档一".to_string(),
+            },
+            affected: Affected {
+                upserted: Vec::new(),
+                removed: vec!["n1".to_string()],
+            },
+        };
+        let v = serde_json::to_value(&result).unwrap();
+        assert_eq!(v["info"]["nodeCount"], 1);
+        assert_eq!(v["info"]["totalCount"], 3);
+        assert_eq!(v["info"]["sourceDocName"], "文档一");
+        assert_eq!(v["removed"], serde_json::json!(["n1"]));
+        assert!(v.get("upserted").is_some());
+        assert!(v.get("affected").is_none(), "affected 必须展平");
     }
 
     /// CP8：全 done 子树粘到 done 目标 → 目标保持 done（I4 例外后最关键的 I2 场景）。

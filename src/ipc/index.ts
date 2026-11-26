@@ -11,6 +11,7 @@ import type {
   ClipboardInfo,
   CopyResult,
   CreateResult,
+  CutResult,
   DocIndex,
   DocMeta,
   ExecCounts,
@@ -75,6 +76,8 @@ export const ipc = {
   // ── 节点复制 / 粘贴（文档内 + 跨文档，剪贴板在 Rust 内存中）──
   /** 复制选中节点及其完整子树；同时把缩进纯文本写入系统剪贴板。 */
   copyNodes: (ids: string[]): Promise<ClipboardInfo> => invoke('copy_nodes', { ids }),
+  /** 剪切选中节点及其完整子树：写入剪贴板并立即从当前文档删除，一次撤销可整体恢复。 */
+  cutNodes: (ids: string[]): Promise<CutResult> => invoke('cut_nodes', { ids }),
   /** 粘贴为指定节点的子节点；返回新建的顶层节点 id 与受影响快照。 */
   pasteNodes: (parentId: string): Promise<PasteResult> => invoke('paste_nodes', { parentId }),
   /** 当前剪贴板摘要（null = 空）；启动时用于恢复「粘贴」菜单项可用态。 */

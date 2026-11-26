@@ -135,6 +135,11 @@ export interface PasteResult extends Affected {
   newIds: string[];
 }
 
+/** cut_nodes 返回：剪切后的剪贴板摘要 + 统一的受影响快照。 */
+export interface CutResult extends Affected {
+  info: ClipboardInfo;
+}
+
 /** Rust 侧 AppError 的序列化形态（docs/01 D6：带错误码）。 */
 export interface AppError {
   code:

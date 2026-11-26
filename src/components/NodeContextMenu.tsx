@@ -5,6 +5,7 @@ import {
   ClipboardPaste,
   Copy,
   PanelRight,
+  Scissors,
   Trash2,
   X,
 } from 'lucide-react';
@@ -23,8 +24,8 @@ export interface MenuState {
 
 /** 菜单宽度（px）：需容下最长项「复制 Prompt（带回执）」+ 快捷键，避免折行。 */
 const MENU_WIDTH = 288;
-/** 7 个单项（h-8）+ 4 条分隔线 + 上下内边距，用于贴边翻转。 */
-const MENU_HEIGHT = 276;
+/** 8 个单项（h-8）+ 4 条分隔线 + 上下内边距，用于贴边翻转。 */
+const MENU_HEIGHT = 308;
 
 export function NodeContextMenu({ state, onClose }: { state: MenuState | null; onClose: () => void }) {
   const t = useT();
@@ -33,6 +34,7 @@ export function NodeContextMenu({ state, onClose }: { state: MenuState | null; o
   const copyPrompt = useRunStore(s => s.copyPrompt);
   const clipboard = useTodoStore(s => s.clipboard);
   const copyNodes = useTodoStore(s => s.copyNodes);
+  const cutNodes = useTodoStore(s => s.cutNodes);
   const pasteNodes = useTodoStore(s => s.pasteNodes);
   const requestDelete = useTodoStore(s => s.requestDelete);
   /** 根任务受保护：删除项置灰（与 Del 键「根任务不可删除」一致）。 */
@@ -78,6 +80,19 @@ export function NodeContextMenu({ state, onClose }: { state: MenuState | null; o
         <span className="ml-auto shrink-0 text-[10.5px] text-muted">Alt+Enter</span>
       </button>
       <div className="my-1 border-t border-border" />
+      <button
+        disabled={isRoot}
+        title={isRoot ? t('根任务不可剪切') : undefined}
+        onClick={() => {
+          void cutNodes(state.nodeIds);
+          onClose();
+        }}
+        className="w-full flex items-center gap-2 px-3 h-8 text-left text-primary hover:bg-base disabled:text-muted disabled:hover:bg-transparent disabled:cursor-not-allowed"
+      >
+        <Scissors className="w-3.5 h-3.5 shrink-0 text-muted" />
+        <span className="min-w-0 truncate">{t('剪切节点（含子树）')}</span>
+        <span className="ml-auto shrink-0 text-[10.5px] text-muted">⌘/Ctrl+X</span>
+      </button>
       <button
         onClick={() => {
           void copyNodes(state.nodeIds);

@@ -169,14 +169,15 @@ Follow system / Light / Dark — switch at any time.
 - Windows downloads, installs and restarts in-app; macOS and Linux open the Releases download page (macOS is not yet signed / notarized; Linux `.deb` / `.rpm` cannot be replaced in place)
 - Updates only replace the binary — documents, folders, Trash and run records are untouched
 
-### 14. Copy & paste nodes: take the whole subtree with you
+### 14. Copy, cut & paste nodes: take the whole subtree with you
 
-Right-click a node → **Copy node (with subtree)**, then right-click the destination → **Paste as child node**; or just `⌘C` / `⌘V` (`Ctrl` on Windows). Copy a parent and every descendant, its notes and its ordering come along — paste them under any node, even in a **different document**.
+Right-click a node → **Copy node (with subtree)** or **Cut node (with subtree)**, then right-click the destination → **Paste as child node**; or just `⌘C` / `⌘X` / `⌘V` (`Ctrl` on Windows). Copy a parent and every descendant, its notes and its ordering come along — paste them under any node, even in a **different document**. Cut takes the same snapshot and removes the nodes from their original place immediately, so `⌘V` drops them at the destination; one `⌘Z` restores the whole cut.
 
-- Select several nodes to copy them all at once; when an ancestor is already in the selection, its descendants are skipped so nothing is duplicated
-- The clipboard lives in the Rust process and survives document switches, so copying from document A into document B just works; it is cleared when the app exits
-- Pasted nodes keep their completion state: done subtrees stay done (including their completion timestamps), and the destination parent is recalculated from its children — it stays done if the pasted subtree is all done, and reopens only if pending items came along. Agent execution badges and run records are not copied; the whole paste is one `⌘Z` away from being undone
-- Copying also puts an indented plain-text outline on the system clipboard, handy for pasting a plan into a chat or an email
+- Select several nodes to copy or cut them all at once; when an ancestor is already in the selection, its descendants are skipped so nothing is duplicated
+- The clipboard lives in the Rust process and survives document switches, so copying or cutting from document A into document B just works; it is cleared when the app exits
+- Pasted nodes keep their completion state: done subtrees stay done (including their completion timestamps), and the destination parent is recalculated from its children — it stays done if the pasted subtree is all done, and reopens only if pending items came along
+- Cut = copy + immediate removal of the source subtree, recorded as a single undo step; the pasted result is still rebuilt as new nodes (fresh ids, no Agent execution badges or run records)
+- Copying or cutting also puts an indented plain-text outline on the system clipboard, handy for pasting a plan into a chat or an email
 
 ## Working with AI Agents: 3-Step Setup
 
@@ -395,7 +396,7 @@ Use `⌘` on macOS and `Ctrl` on Windows and Linux.
 | Tree / Flat / Stats / Overview | `⌘1` / `⌘2` / `⌘3` / `⌘4` | Fit to view | `⇧1` |
 | Collapse / expand node | `⌘.` | Move sibling up / down | `Alt+↑` / `Alt+↓` |
 | Copy Prompt | `⌘⇧C` | Copy Prompt (with receipt) | `⌘⇧R` |
-| Copy node (with subtree) | `⌘C` | Paste as child node | `⌘V` |
+| Cut / copy node (with subtree) | `⌘X` / `⌘C` | Paste as child node | `⌘V` |
 | Node details | `Alt+Enter` | Pan the canvas | `Space` + drag |
 
 ## Tech stack

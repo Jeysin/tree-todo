@@ -538,7 +538,7 @@ SELECT COUNT(*),
 
 | 位置 | 原因 |
 |---|---|
-| `commands/nodes.rs`：`create_node` / `update_node` / `delete_node` / `toggle_status` / `paste_nodes` / `move_node` | 可能增删叶子或改变完成状态 |
+| `commands/nodes.rs`：`create_node` / `update_node` / `delete_node` / `cut_nodes` / `toggle_status` / `paste_nodes` / `move_node` | 可能增删叶子或改变完成状态 |
 | `commands/agent.rs`：`accept_run` / `accept_node` | Agent 验收会置 done |
 | `commands/io.rs`：`import_bundle` | 新导入的文档需要首次重算 |
 | 文档操作：`delete_document` / `restore_document` / `purge_document` | 状态变为 `trashed` / 恢复重算 / 删除行 |

@@ -8,8 +8,8 @@ use std::collections::HashSet;
 
 use tauri::{AppHandle, Emitter, State};
 
-use crate::clipboard::{self, ClipboardInfo};
-use crate::db::{exec, queries, runs};
+use crate::clipboard::{self, ClipboardInfo, CutResult};
+use crate::db::{exec, queries, runs, Db};
 use crate::error::{AppError, AppResult};
 use crate::history;
 use crate::model::{Affected, CreateResult, ExecState, Node, NodeStatus, PasteResult};
@@ -187,6 +187,29 @@ pub fn toggle_status(
     Ok(affected)
 }
 
+/// 物理删除节点前，把它名下的待验收运行记录收口，避免 run 永远卡在 awaiting_review。
+/// 单节点删除与剪切多条子树共用，保证两条路径行为一致。
+fn close_pending_runs(
+    tx: &rusqlite::Transaction<'_>,
+    node_ids: &[String],
+    ts: &str,
+) -> AppResult<()> {
+    for nid in node_ids {
+        tx.execute(
+            "UPDATE run_nodes SET review = 'rejected', reviewed_at = ?2
+             WHERE node_id = ?1 AND review = 'pending'",
+            rusqlite::params![nid, ts],
+        )?;
+    }
+    tx.execute(
+        "UPDATE runs SET status = 'reviewed', reviewed_at = ?1
+         WHERE status = 'awaiting_review'
+           AND NOT EXISTS (SELECT 1 FROM run_nodes WHERE run_id = runs.id AND review = 'pending')",
+        rusqlite::params![ts],
+    )?;
+    Ok(())
+}
+
 /// 删除节点（D1）：物理删除整棵子树；根任务不可删除。
 #[tauri::command]
 pub fn delete_node(state: State<'_, AppState>, id: String) -> AppResult<Affected> {
@@ -201,22 +224,9 @@ pub fn delete_node(state: State<'_, AppState>, id: String) -> AppResult<Affected
     before.extend(queries::ancestors(&tx, node.parent_id.as_deref())?);
     let mut history = state.history.lock().expect("history mutex poisoned");
     let affected = history::run_with_history(&tx, before, &mut history, |tx| {
-        // 节点物理删除前，把它名下的待验收记录收口，避免 run 永远卡在 awaiting_review。
         let ids = queries::subtree_ids(tx, &id)?;
         let ts = now();
-        for nid in &ids {
-            tx.execute(
-                "UPDATE run_nodes SET review = 'rejected', reviewed_at = ?2
-                 WHERE node_id = ?1 AND review = 'pending'",
-                rusqlite::params![nid, ts],
-            )?;
-        }
-        tx.execute(
-            "UPDATE runs SET status = 'reviewed', reviewed_at = ?1
-             WHERE status = 'awaiting_review'
-               AND NOT EXISTS (SELECT 1 FROM run_nodes WHERE run_id = runs.id AND review = 'pending')",
-            rusqlite::params![ts],
-        )?;
+        close_pending_runs(tx, &ids, &ts)?;
         let (removed, upserted) = propagate::delete_node(tx, &id)?;
         Ok(Affected { upserted, removed })
     })?;
@@ -381,6 +391,113 @@ pub fn clipboard_info(state: State<'_, AppState>) -> AppResult<Option<ClipboardI
     Ok(guard.as_ref().map(|c| c.info.clone()))
 }
 
+/// 剪切的事务编排：抓快照 → 同一事务删除全部顶层节点 → 只记一条撤销历史。
+///
+/// 快照必须先于删除生成，因此剪贴板里的内容与删除前的树完全一致；顶层节点取
+/// 快照里 `parent_source_id == None` 的节点（`capture` 已剔除被选中祖先覆盖的后代），
+/// 删除路径与 `delete_node` 共用 `close_pending_runs`，不会漏掉运行账本收口。
+fn cut_in_db(
+    db: &mut Db,
+    ids: &[String],
+    source_doc_id: &str,
+    source_doc_name: &str,
+    history: &mut history::History,
+) -> AppResult<(clipboard::Clipboard, Affected)> {
+    let clip = clipboard::capture(&db.conn, ids, source_doc_id, source_doc_name)?;
+    let top_ids: Vec<String> = clip
+        .nodes
+        .iter()
+        .filter(|n| n.parent_source_id.is_none())
+        .map(|n| n.source_id.clone())
+        .collect();
+    if top_ids.is_empty() {
+        return Err(AppError::BadRequest("没有选中的节点".into()));
+    }
+
+    let tx = db.conn.transaction()?;
+    let mut before = Vec::new();
+    let mut before_seen = HashSet::new();
+    for id in &top_ids {
+        let node = queries::get_node(&tx, id)?;
+        if node.parent_id.is_none() {
+            return Err(AppError::RootProtected);
+        }
+        for n in queries::subtree_nodes(&tx, id)? {
+            if before_seen.insert(n.id.clone()) {
+                before.push(n);
+            }
+        }
+        for n in queries::ancestors(&tx, node.parent_id.as_deref())? {
+            if before_seen.insert(n.id.clone()) {
+                before.push(n);
+            }
+        }
+    }
+
+    let affected = history::run_with_history(&tx, before, history, |tx| {
+        let ts = now();
+        let mut deleted_ids = Vec::new();
+        for id in &top_ids {
+            deleted_ids.extend(queries::subtree_ids(tx, id)?);
+        }
+        close_pending_runs(tx, &deleted_ids, &ts)?;
+
+        let mut removed = Vec::new();
+        let mut removed_seen = HashSet::new();
+        let mut ancestor_ids = Vec::new();
+        let mut ancestor_seen = HashSet::new();
+        for id in &top_ids {
+            let (removed_here, changed) = propagate::delete_node(tx, id)?;
+            for nid in removed_here {
+                if removed_seen.insert(nid.clone()) {
+                    removed.push(nid);
+                }
+            }
+            for n in changed {
+                if ancestor_seen.insert(n.id.clone()) {
+                    ancestor_ids.push(n.id);
+                }
+            }
+        }
+        // 多次删除可能反复修改同一祖先：统一回读最终状态，避免 redo 拿到中间态。
+        let mut upserted = Vec::with_capacity(ancestor_ids.len());
+        for id in ancestor_ids {
+            upserted.push(queries::get_node(tx, &id)?);
+        }
+        Ok(Affected { upserted, removed })
+    })?;
+    tx.commit()?;
+    Ok((clip, affected))
+}
+
+/// 剪切：把选中节点及其子树存入剪贴板，并在同一事务内从当前文档物理删除。
+///
+/// 语义与 `copy_nodes` / `paste_nodes` 对齐：剪切本身是「复制 + 删除」；
+/// 粘贴时按现有粘贴路径重建新节点，因此 id 重新分配、执行态不随剪切保留。
+/// 根任务不可剪切（`RootProtected`）；剪贴板跨文档保留，所以「文档 A 剪切 →
+/// 文档 B 粘贴」与复制粘贴走同一套流程。整次剪切只记一条历史，`Cmd+Z` 整体恢复。
+#[tauri::command]
+pub fn cut_nodes(state: State<'_, AppState>, ids: Vec<String>) -> AppResult<CutResult> {
+    let mut doc = state.current.lock().expect("current doc mutex poisoned");
+    let doc_id = doc.id.clone();
+    let index = state.docs.load_index()?;
+    let doc_name = index
+        .documents
+        .iter()
+        .find(|d| d.id == doc_id)
+        .map(|d| d.name.clone())
+        .unwrap_or_default();
+    let mut history = state.history.lock().expect("history mutex poisoned");
+    let (clip, affected) = cut_in_db(&mut doc.db, &ids, &doc_id, &doc_name, &mut history)?;
+    let info = clip.info.clone();
+    if let Err(err) = crate::commands::agent::write_clipboard_text(&clip.plain_text) {
+        eprintln!("写系统剪贴板失败: {err}");
+    }
+    *state.clipboard.lock().expect("clipboard mutex poisoned") = Some(clip);
+    state.stats.mark_dirty(&doc_id);
+    Ok(CutResult { info, affected })
+}
+
 /// 粘贴：把剪贴板里的所有顶层节点挂为 `parent_id` 的子节点，子孙按原结构整棵重建。
 ///
 /// - 单根模型：绝不会产生第二个根；
@@ -436,4 +553,191 @@ pub fn paste_nodes(state: State<'_, AppState>, parent_id: String) -> AppResult<P
     tx.commit()?;
     state.stats.mark_dirty(&doc_id);
     Ok(PasteResult { new_ids, affected })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn db() -> Db {
+        Db::open_in_memory().unwrap()
+    }
+
+    fn create(db: &mut Db, parent: Option<&str>, content: &str) -> String {
+        let tx = db.conn.unchecked_transaction().unwrap();
+        let (id, _) = propagate::create_node_at(&tx, parent, content, None).unwrap();
+        tx.commit().unwrap();
+        id
+    }
+
+    fn status(db: &Db, id: &str) -> NodeStatus {
+        queries::get_node(&db.conn, id).unwrap().status
+    }
+
+    /// CUT1：剪切 = 抓快照 + 物理删除；祖先按 I2 重算，撤销一次恢复整棵子树。
+    #[test]
+    fn cut01_removes_subtree_and_undo_restores_it() {
+        let mut db = db();
+        let root = create(&mut db, None, "R");
+        let a = create(&mut db, Some(&root), "A");
+        let _b = create(&mut db, Some(&a), "B");
+        let c = create(&mut db, Some(&root), "C");
+        {
+            let tx = db.conn.unchecked_transaction().unwrap();
+            propagate::complete(&tx, &c).unwrap();
+            tx.commit().unwrap();
+        }
+        assert_eq!(status(&db, &root), NodeStatus::Pending, "A 仍 pending");
+
+        let mut history = crate::history::History::new();
+        let (clip, affected) =
+            cut_in_db(&mut db, std::slice::from_ref(&a), "doc", "文档", &mut history).unwrap();
+        assert_eq!(clip.info.node_count, 1);
+        assert_eq!(clip.info.total_count, 2);
+        assert_eq!(clip.info.summary, "A");
+        assert_eq!(clip.info.source_doc_name, "文档");
+        assert!(matches!(
+            queries::get_node(&db.conn, &a),
+            Err(AppError::NodeNotFound(_))
+        ));
+        assert_eq!(queries::all_nodes(&db.conn).unwrap().len(), 2, "只剩根与 C");
+        assert_eq!(status(&db, &root), NodeStatus::Done, "A 删除后只剩 done 的 C");
+        assert_eq!(affected.removed.len(), 2);
+        assert!(affected
+            .upserted
+            .iter()
+            .any(|n| n.id == root && n.status == NodeStatus::Done));
+
+        let tx = db.conn.unchecked_transaction().unwrap();
+        let patch = crate::history::undo(&tx, &mut history)
+            .unwrap()
+            .unwrap();
+        tx.commit().unwrap();
+        assert!(patch.removed.is_empty());
+        assert_eq!(queries::all_nodes(&db.conn).unwrap().len(), 4);
+        assert_eq!(status(&db, &root), NodeStatus::Pending);
+        let restored = queries::get_node(&db.conn, &a).unwrap();
+        assert_eq!(restored.parent_id.as_deref(), Some(root.as_str()));
+        assert_eq!(queries::child_count(&db.conn, &a).unwrap(), 1, "B 也恢复");
+
+        let tx = db.conn.unchecked_transaction().unwrap();
+        crate::history::redo(&tx, &mut history).unwrap().unwrap();
+        tx.commit().unwrap();
+        assert_eq!(queries::all_nodes(&db.conn).unwrap().len(), 2, "重做再次删除子树");
+        assert_eq!(status(&db, &root), NodeStatus::Done);
+        assert!(matches!(
+            queries::get_node(&db.conn, &a),
+            Err(AppError::NodeNotFound(_))
+        ));
+    }
+
+    /// CUT2：多选时后代去重；一次剪切只记一条历史，撤销整体恢复。
+    #[test]
+    fn cut02_multiple_selection_dedups_descendants_and_is_one_history_entry() {
+        let mut db = db();
+        let root = create(&mut db, None, "R");
+        let a = create(&mut db, Some(&root), "A");
+        let b = create(&mut db, Some(&a), "B");
+        let c = create(&mut db, Some(&root), "C");
+        let d = create(&mut db, Some(&root), "D");
+
+        let mut history = crate::history::History::new();
+        let (clip, affected) =
+            cut_in_db(&mut db, &[a.clone(), b.clone(), c.clone()], "doc", "文档", &mut history)
+                .unwrap();
+        assert_eq!(clip.info.node_count, 2, "顶层 A + C");
+        assert_eq!(clip.info.total_count, 3, "A、B、C");
+        assert_eq!(clip.info.summary, "A 等 2 项");
+        let left: Vec<String> = queries::all_nodes(&db.conn)
+            .unwrap()
+            .into_iter()
+            .map(|n| n.id)
+            .collect();
+        assert_eq!(left.len(), 2, "只剩根与 D");
+        assert!(left.contains(&root));
+        assert!(left.contains(&d));
+        assert_eq!(affected.removed.len(), 3);
+
+        let tx = db.conn.unchecked_transaction().unwrap();
+        crate::history::undo(&tx, &mut history).unwrap().unwrap();
+        tx.commit().unwrap();
+        assert_eq!(queries::all_nodes(&db.conn).unwrap().len(), 5);
+        assert_eq!(
+            queries::get_node(&db.conn, &b).unwrap().parent_id.as_deref(),
+            Some(a.as_str())
+        );
+    }
+
+    /// CUT3：根任务不可剪切；即使选区里还有普通节点，也整体拒绝且不落历史。
+    #[test]
+    fn cut03_root_is_protected_and_nothing_changes() {
+        let mut db = db();
+        let root = create(&mut db, None, "R");
+        let a = create(&mut db, Some(&root), "A");
+        let mut history = crate::history::History::new();
+
+        let err = cut_in_db(
+            &mut db,
+            &[root.clone(), a.clone()],
+            "doc",
+            "文档",
+            &mut history,
+        )
+        .unwrap_err();
+        assert!(matches!(err, AppError::RootProtected));
+        assert_eq!(queries::all_nodes(&db.conn).unwrap().len(), 2);
+        assert!(history.undo().is_none(), "拒绝剪切不能留下历史");
+    }
+
+    /// CUT4：剪贴板快照保留完成状态；粘贴重建出来的节点仍是 done，执行态不复制。
+    #[test]
+    fn cut04_clipboard_preserves_done_status() {
+        let mut db = db();
+        let root = create(&mut db, None, "R");
+        let a = create(&mut db, Some(&root), "A");
+        let b = create(&mut db, Some(&a), "B");
+        {
+            let tx = db.conn.unchecked_transaction().unwrap();
+            propagate::complete(&tx, &b).unwrap();
+            tx.commit().unwrap();
+        }
+        assert_eq!(status(&db, &a), NodeStatus::Done);
+
+        let mut history = crate::history::History::new();
+        let (clip, _) = cut_in_db(&mut db, &[a], "doc", "文档", &mut history).unwrap();
+        assert!(clip.nodes.iter().all(|n| n.status == NodeStatus::Done));
+        assert!(clip.nodes.iter().all(|n| n.completed_at.is_some()));
+
+        let (nodes, new_ids) =
+            clipboard::materialize(&clip, "TARGET", 1024.0, "2026-01-01T00:00:00Z");
+        assert_eq!(new_ids.len(), 1);
+        assert!(nodes.iter().all(|n| n.status == NodeStatus::Done));
+        assert!(nodes.iter().all(|n| n.execution.is_none()));
+    }
+
+    /// CUT5：空选区 / 不存在的节点要在动数据库之前失败，不能剪出半截。
+    #[test]
+    fn cut05_rejects_empty_and_missing_ids_without_side_effects() {
+        let mut db = db();
+        let root = create(&mut db, None, "R");
+        let _ = create(&mut db, Some(&root), "A");
+        let mut history = crate::history::History::new();
+
+        assert!(matches!(
+            cut_in_db(&mut db, &[], "doc", "文档", &mut history),
+            Err(AppError::BadRequest(_))
+        ));
+        assert!(matches!(
+            cut_in_db(
+                &mut db,
+                &["missing".to_string()],
+                "doc",
+                "文档",
+                &mut history
+            ),
+            Err(AppError::NodeNotFound(_))
+        ));
+        assert_eq!(queries::all_nodes(&db.conn).unwrap().len(), 2);
+        assert!(history.undo().is_none());
+    }
 }
