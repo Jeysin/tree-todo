@@ -175,6 +175,7 @@ export const ipc = {
   purgeRuns: (beforeDays: number): Promise<number> => invoke('purge_runs', { beforeDays }),
   openPath: (path: string): Promise<void> => invoke('open_path', { path }),
   copyText: (text: string): Promise<void> => invoke('copy_text', { text }),
+  readClipboardText: (): Promise<string> => invoke('read_clipboard_text'),
   /** MCP 服务配置（端口 / token / URL）。 */
   getMcpConfig: (): Promise<McpConfig> => invoke('get_mcp_config'),
   /** 开关 MCP 服务：关闭后立即停止本地监听，开启时重新绑定端口。 */

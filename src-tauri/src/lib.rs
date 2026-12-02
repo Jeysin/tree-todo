@@ -162,6 +162,12 @@ pub fn run() {
             .title("Tree Todo")
             .inner_size(1280.0, 800.0)
             .min_inner_size(800.0, 600.0);
+            // Windows / Linux 使用前端自绘标题栏（品牌 + 菜单 + 窗口按钮），
+            // 因此去掉原生标题栏；macOS 保留系统标题栏与屏幕顶部菜单。
+            #[cfg(not(target_os = "macos"))]
+            {
+                win = win.decorations(false).shadow(true);
+            }
             if let Ok(port) = std::env::var("TREE_TODO_CDP_PORT")
                 && let Ok(port) = port.trim().parse::<u32>()
                 && port > 0
@@ -172,9 +178,8 @@ pub fn run() {
             }
             win.build()?;
 
-            // Windows / Linux 不再安装窗口内原生菜单栏：它会与自绘顶栏争夺空间，
-            // 全局导出 / 导入 / 检查更新改由应用内「更多」菜单承接。
-            // macOS 保留系统顶部菜单栏（应用菜单 / 编辑 / 窗口 / 帮助）。
+            // Windows / Linux 不安装窗口内原生菜单栏：原生菜单无法与标题栏合并成一行，
+            // 全局菜单由前端自绘标题栏承接；macOS 保留系统顶部菜单栏。
             if cfg!(target_os = "macos")
                 && let Err(err) = install_menu(app)
             {
@@ -304,6 +309,7 @@ pub fn run() {
             commands::purge_runs,
             commands::open_path,
             commands::copy_text,
+            commands::read_clipboard_text,
             commands::get_mcp_config,
             commands::set_mcp_enabled,
             commands::reset_mcp_token,

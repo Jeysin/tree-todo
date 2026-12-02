@@ -5,11 +5,15 @@ import { Sidebar } from './components/Sidebar';
 import { StatusBar } from './components/StatusBar';
 import { ToastContainer } from './components/Toast';
 import { TopBar } from './components/TopBar';
+import { TitleBar } from './components/TitleBar';
+import { WindowResizeHandles } from './components/WindowResizeHandles';
+import { AboutDialog } from './components/AboutDialog';
 import { NodeDetailPanel } from './components/NodeDetailPanel';
 import { RunDrawer } from './components/RunDrawer';
 import { UpdateDialog } from './components/UpdateDialog';
 import { useLang, useT } from './i18n';
 import { ipc } from './ipc';
+import { IS_MAC } from './lib/platform';
 import { useOverviewStore } from './stores/overviewStore';
 import { initRunEvents, useRunStore } from './stores/runStore';
 import { useTodoStore } from './stores/todoStore';
@@ -66,7 +70,7 @@ function App() {
     return off;
   }, []);
 
-  // 系统菜单栏 File → 导出全部 / 导入（Rust 侧发事件，这里复用前端 dialog + 命令）
+  // 系统菜单栏 File → 导出全部 / 导入（仅 macOS 有原生菜单；这里复用同一套 action）
   useEffect(() => {
     const pending = [
       listen('menu:export-all', () => void useTodoStore.getState().exportAll()),
@@ -132,6 +136,12 @@ function App() {
       } else if (key === 'y' && !isEditable) {
         e.preventDefault();
         void redo();
+      } else if (key === 'e' && e.shiftKey) {
+        e.preventDefault();
+        void useTodoStore.getState().exportAll();
+      } else if (key === 'i' && e.shiftKey) {
+        e.preventDefault();
+        void useTodoStore.getState().importBundle(null);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -187,28 +197,33 @@ function App() {
 
   return (
     <>
-      <div className="flex h-full">
-        <Sidebar />
-        <div className="flex-1 flex flex-col min-w-0">
-          <TopBar />
-          <main className="relative flex-1 min-h-0">
-            {viewMode === 'tree' && <MindMapView />}
-            {viewMode === 'flat' && <FlatView />}
-            {viewMode === 'stats' && <StatsView />}
-            {viewMode === 'overview' && <OverviewView />}
-            {viewMode === 'archive' && <ArchiveView />}
-            {viewMode === 'trash' && <TrashView />}
-            {viewMode === 'settings' && <SettingsView />}
-            {viewMode !== 'settings' && viewMode !== 'overview' && viewMode !== 'archive' && (
-              <NodeDetailPanel />
-            )}
-            {viewMode !== 'settings' && viewMode !== 'overview' && viewMode !== 'archive' && (
-              <RunDrawer />
-            )}
-          </main>
-          <StatusBar />
+      <div className="flex h-full flex-col">
+        {!IS_MAC && <TitleBar />}
+        <div className="flex min-h-0 flex-1">
+          <Sidebar />
+          <div className="flex min-w-0 flex-1 flex-col">
+            <TopBar />
+            <main className="relative flex-1 min-h-0">
+              {viewMode === 'tree' && <MindMapView />}
+              {viewMode === 'flat' && <FlatView />}
+              {viewMode === 'stats' && <StatsView />}
+              {viewMode === 'overview' && <OverviewView />}
+              {viewMode === 'archive' && <ArchiveView />}
+              {viewMode === 'trash' && <TrashView />}
+              {viewMode === 'settings' && <SettingsView />}
+              {viewMode !== 'settings' && viewMode !== 'overview' && viewMode !== 'archive' && (
+                <NodeDetailPanel />
+              )}
+              {viewMode !== 'settings' && viewMode !== 'overview' && viewMode !== 'archive' && (
+                <RunDrawer />
+              )}
+            </main>
+            <StatusBar />
+          </div>
         </div>
       </div>
+      {!IS_MAC && <WindowResizeHandles />}
+      <AboutDialog />
       <ToastContainer />
       <UpdateDialog />
     </>

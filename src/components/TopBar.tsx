@@ -9,19 +9,16 @@ import {
   FileText,
   Keyboard,
   MoreHorizontal,
-  RefreshCw,
   Search,
-  Upload,
+  X,
 } from 'lucide-react';
 
-import { ipc } from '../ipc';
 import { useTodoStore, DOC_VIEWS } from '../stores/todoStore';
 import { isDocArchived } from '../lib/archive';
+import { IS_MAC } from '../lib/platform';
 import { useT } from '../i18n';
 import { useRunStore } from '../stores/runStore';
-import { useUpdateStore } from '../stores/updateStore';
-
-const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+import { useUiStore } from '../stores/uiStore';
 
 /** 常用快捷键（docs/04 §5）。macOS 用 ⌘ / ⇧ 展示。 */
 function shortcutGroups(t: (zh: string) => string) {
@@ -53,16 +50,24 @@ function shortcutGroups(t: (zh: string) => string) {
         { keys: [IS_MAC ? '⌘' : 'Ctrl', '3'], label: t('统计视图') },
         { keys: [IS_MAC ? '⌘' : 'Ctrl', '4'], label: t('总览') },
         { keys: [IS_MAC ? '⌘' : 'Ctrl', '5'], label: t('归档箱') },
+        { keys: [IS_MAC ? '⌘' : 'Ctrl', ','], label: t('设置') },
         { keys: [IS_MAC ? '⌘' : 'Ctrl', 'F'], label: t('搜索') },
         { keys: ['⇧', '1'], label: t('适应视图') },
         { keys: ['Space', t('拖拽')], label: t('平移画布') },
         { keys: [IS_MAC ? '⌘' : 'Ctrl', '.'], label: t('折叠 / 展开') },
       ],
     },
+    {
+      title: t('全局'),
+      items: [
+        { keys: [IS_MAC ? '⌘' : 'Ctrl', '⇧', 'E'], label: t('导出全部') },
+        { keys: [IS_MAC ? '⌘' : 'Ctrl', '⇧', 'I'], label: t('导入') },
+      ],
+    },
   ];
 }
 
-/** 顶栏（docs/04 §2）：视图切换 + 文件菜单 + 更多菜单 + 快捷键教程。 */
+/** 顶栏（docs/04 §2）：当前文档 + 视图切换 + 文档级更多 + 快捷键教程。 */
 export function TopBar() {
   const t = useT();
   const SHORTCUT_GROUPS = shortcutGroups(t);
@@ -72,16 +77,13 @@ export function TopBar() {
   const folders = useTodoStore(s => s.folders);
   const currentDocId = useTodoStore(s => s.currentDocId);
   const exportDocument = useTodoStore(s => s.exportDocument);
-  const exportAll = useTodoStore(s => s.exportAll);
-  const importBundle = useTodoStore(s => s.importBundle);
-  const checkUpdate = useUpdateStore(s => s.check);
-  const updatePhase = useUpdateStore(s => s.phase);
-  const [version, setVersion] = useState('');
   const collapseAll = useTodoStore(s => s.collapseAll);
   const setSearchOpen = useTodoStore(s => s.setSearchOpen);
   const hideDone = useTodoStore(s => s.hideDone);
   const setHideDone = useTodoStore(s => s.setHideDone);
   const runs = useRunStore(s => s.runs);
+  const helpOpen = useUiStore(s => s.shortcutHelpOpen);
+  const setHelpOpen = useUiStore(s => s.setShortcutHelpOpen);
 
   // 运行 / 待验收计数（从 runs 派生，不额外轮询）。
   const runningCount = runs.filter(r => r.status === 'running' || r.status === 'queued').length;
@@ -91,8 +93,9 @@ export function TopBar() {
       ?.id ?? null;
 
   const [moreOpen, setMoreOpen] = useState(false);
-  const [helpOpen, setHelpOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
+  const helpButtonRef = useRef<HTMLButtonElement>(null);
+  const helpPanelRef = useRef<HTMLDivElement>(null);
   const helpTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -110,11 +113,24 @@ export function TopBar() {
   }, []);
 
   useEffect(() => {
-    void ipc
-      .getAppVersion()
-      .then(v => setVersion(v))
-      .catch(() => {});
-  }, []);
+    if (!helpOpen) return;
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (helpPanelRef.current?.contains(target) || helpButtonRef.current?.contains(target)) {
+        return;
+      }
+      setHelpOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setHelpOpen(false);
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [helpOpen, setHelpOpen]);
 
   const openHelp = () => {
     if (helpTimer.current) clearTimeout(helpTimer.current);
@@ -128,6 +144,11 @@ export function TopBar() {
   const currentDoc = documents.find(d => d.id === currentDocId) ?? null;
   const currentDocArchived = currentDoc ? isDocArchived(currentDoc, folders) : false;
   const isDocView = (DOC_VIEWS as readonly string[]).includes(viewMode);
+
+  useEffect(() => {
+    if (!isDocView) setMoreOpen(false);
+  }, [isDocView]);
+
   const globalTitle =
     viewMode === 'overview'
       ? t('总览')
@@ -247,73 +268,37 @@ export function TopBar() {
         </>
       )}
 
-      {/* 全局操作：Windows / Linux 没有原生菜单栏，统一收在应用内「更多」菜单 */}
-      <div className="relative" ref={moreRef}>
-        <button
-          className={iconBtn}
-          onClick={() => setMoreOpen(v => !v)}
-          title={t('更多')}
-        >
-          <MoreHorizontal className="w-4 h-4" />
-        </button>
-        {moreOpen && (
-          <div className="absolute right-0 top-9 z-40 w-56 rounded-lg border border-border bg-elevated shadow-xl py-1">
-            <button
-              onClick={() => {
-                setMoreOpen(false);
-                if (currentDoc) void exportDocument(currentDoc.id, currentDoc.name);
-              }}
-              disabled={!currentDoc}
-              className={menuItem + ' disabled:opacity-40'}
-            >
-              <Download className="w-3.5 h-3.5 text-muted" />
-              {t('导出当前文档')}
-            </button>
-            <button
-              onClick={() => {
-                setMoreOpen(false);
-                void exportAll();
-              }}
-              className={menuItem}
-            >
-              <Download className="w-3.5 h-3.5 text-muted" />
-              {t('导出全部…')}
-            </button>
-            <button
-              onClick={() => {
-                setMoreOpen(false);
-                void importBundle(null);
-              }}
-              className={menuItem}
-            >
-              <Upload className="w-3.5 h-3.5 text-muted" />
-              {t('导入…')}
-            </button>
-            <div className="my-1 h-px bg-border/60" />
-            <button
-              onClick={() => {
-                setMoreOpen(false);
-                void checkUpdate({ manual: true });
-              }}
-              className={menuItem}
-            >
-              <RefreshCw
-                className={[
-                  'w-3.5 h-3.5 text-muted',
-                  updatePhase === 'checking' ? 'animate-spin' : '',
-                ].join(' ')}
-              />
-              {t('检查更新…')}
-              {version && (
-                <span className="ml-auto text-[10.5px] tabular-nums text-muted">v{version}</span>
-              )}
-            </button>
-          </div>
-        )}
-      </div>
+      {/* 文档级「更多」：全局操作已移到自绘标题栏菜单，这里只保留当前文档动作 */}
+      {isDocView && (
+        <div className="relative" ref={moreRef}>
+          <button
+            className={iconBtn}
+            onClick={() => setMoreOpen(v => !v)}
+            title={t('更多')}
+          >
+            <MoreHorizontal className="w-4 h-4" />
+          </button>
+          {moreOpen && (
+            <div className="absolute right-0 top-9 z-40 w-48 rounded-lg border border-border bg-elevated shadow-xl py-1">
+              <button
+                onClick={() => {
+                  setMoreOpen(false);
+                  if (currentDoc) void exportDocument(currentDoc.id, currentDoc.name);
+                }}
+                disabled={!currentDoc}
+                className={menuItem + ' disabled:opacity-40'}
+              >
+                <Download className="w-3.5 h-3.5 text-muted" />
+                {t('导出当前文档')}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {viewMode === 'tree' && (
         <button
+          ref={helpButtonRef}
           onMouseEnter={openHelp}
           onMouseLeave={scheduleCloseHelp}
           onFocus={openHelp}
@@ -327,14 +312,25 @@ export function TopBar() {
         </button>
       )}
 
-      {viewMode === 'tree' && helpOpen && (
+      {helpOpen && (
         <div
+          ref={helpPanelRef}
           onMouseEnter={openHelp}
           onMouseLeave={scheduleCloseHelp}
-          className="absolute right-4 top-[52px] z-40 w-[272px] max-h-[calc(100vh-72px)] overflow-y-auto rounded-xl border border-border/70 bg-elevated/85 backdrop-blur-xl shadow-2xl p-3"
+          className="absolute right-4 top-[52px] z-40 w-[272px] max-h-[calc(100vh-108px)] overflow-y-auto rounded-xl border border-border/70 bg-elevated/85 backdrop-blur-xl shadow-2xl p-3"
         >
-          <div className="px-1 pb-1 text-[11px] font-medium text-muted uppercase tracking-wider select-none">
-            {t('常用快捷键')}
+          <div className="flex items-center justify-between px-1 pb-1">
+            <div className="text-[11px] font-medium text-muted uppercase tracking-wider select-none">
+              {t('常用快捷键')}
+            </div>
+            <button
+              onClick={() => setHelpOpen(false)}
+              className="flex h-6 w-6 items-center justify-center rounded text-muted transition-colors hover:bg-base hover:text-primary"
+              title={t('关闭')}
+              aria-label={t('关闭')}
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>
           {SHORTCUT_GROUPS.map(group => (
             <section key={group.title} className="pt-2">

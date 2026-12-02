@@ -17,7 +17,7 @@
 | 更新机制 | Tauri 官方 `tauri-plugin-updater` + GitHub Releases 上的静态清单 `latest.json` |
 | 更新源 | `https://github.com/Jeysin/tree-todo/releases/latest/download/latest.json`（仓库已确认 public） |
 | 完整性 | Ed25519 签名，**强制校验**，签名不通过一律不安装 |
-| 三条入口 | 启动自动检查 / 顶栏「更多」菜单「检查更新…」（Windows / Linux）/ macOS 系统菜单，共用同一个 store 与弹窗 |
+| 三条入口 | 启动自动检查 / 自绘标题栏「帮助 → 检查更新…」（Windows / Linux）/ macOS 系统菜单，共用同一个 store 与弹窗 |
 | 安装体验 | 弹窗内展示版本号 + 版本介绍，点「立即更新」→ 下载（带进度）→ 安装 → 自动重启 |
 | 主要前置条件 | ① 生成并保管签名密钥；② CI 注入密钥并产出 `latest.json`；③ macOS 本期不签名，安装降级为打开下载页（见 §12 D1） |
 | 预估工作量 | 3–3.5 人日（不含 Apple 开发者账号申请与公证等待） |
@@ -35,8 +35,8 @@
 | R1 | 自动检查新版本 | 正式包每次启动后自动检查一次；有新版本弹窗；无新版本**不打扰**；检查失败静默 |
 | R2 | 更新弹窗内容 | 必须展示「当前版本 → 最新版本」与版本介绍（release notes），介绍可滚动 |
 | R3 | 一键下载安装 | 弹窗主按钮触发下载（有百分比进度）→ 安装 → 自动重启；失败可重试且不破坏现有安装 |
-| R4 | 版本号入口 | 顶栏「更多」菜单里的「检查更新…」右侧显示当前版本号；有更新弹窗，无更新 toast「已是最新版本」 |
-| R5 | 菜单入口 | 顶栏「更多」菜单 / macOS 系统菜单中的「检查更新…」行为与 R4 完全一致（同一条代码路径） |
+| R4 | 版本号入口 | 自绘标题栏「帮助 → 关于 Tree Todo」显示当前版本号；「帮助 → 检查更新…」触发手动检查；有更新弹窗，无更新 toast「已是最新版本」 |
+| R5 | 菜单入口 | 自绘标题栏「帮助」菜单 / macOS 系统菜单中的「检查更新…」行为与 R4 完全一致（同一条代码路径） |
 | R6 | 无更新提示 | 两个手动入口均给出「已是最新版本」的明确反馈；自动检查保持静默 |
 
 ---
@@ -191,10 +191,10 @@ tauri::Builder::default()
 const MENU_CHECK_UPDATE: &str = "check_update";
 ```
 
-在 `install_menu` 里（现有 `File` 菜单逻辑之后；Windows / Linux 已不安装窗口内原生菜单，改用顶栏「更多」菜单）：
+在 `install_menu` 里（现有 `File` 菜单逻辑之后；Windows / Linux 已不安装窗口内原生菜单，改用自绘标题栏「帮助」菜单）：
 
 - **macOS**：取 `menu.items()?` 的第一个 `Submenu`（系统应用菜单，标题即产品名），把「检查更新…」插到索引 1（「关于 Tree Todo」之后、第一条分隔线之前）。
-- **Windows / Linux**：不安装原生菜单；顶栏「更多」菜单直接提供「检查更新…」，并在右侧显示当前版本号。
+- **Windows / Linux**：不安装原生菜单；自绘标题栏「帮助」菜单直接提供「检查更新…」，版本号在「关于 Tree Todo」弹窗中显示。
   - 备选：保留 Windows 原生菜单并插入 Help 首项；实测会与自绘顶栏争夺空间、背景不一致，已弃用。见 §12 D2。
 
 ```rust
@@ -319,19 +319,19 @@ idle ──check()──► checking ──null──► idle            （manu
 - 若当前有 `running` 的执行任务，正文顶部加一行 warning：「有 N 个任务正在执行，更新会重启应用；执行记录会保留」。
 - 可访问性：`role="dialog" aria-modal="true"`，`Esc` 关闭（installing 除外），打开时焦点落在主按钮。
 
-### 6.4 顶栏「更多」菜单（`src/components/TopBar.tsx`）
+### 6.4 自绘标题栏「帮助」菜单（`src/components/TitleBar.tsx`）
 
-检查更新入口位于顶栏「更多」菜单，不再放在侧栏品牌区（v2.2 已移除侧栏品牌区，避免与原生标题栏重复）：
+检查更新入口位于自绘标题栏的「帮助」菜单；版本号放在「关于 Tree Todo」弹窗里，不再放在侧栏品牌区（v2.2 已移除侧栏品牌区，避免与标题栏品牌重复）：
 
 ```tsx
-<button className={menuItem} onClick={() => void checkUpdate({ manual: true })}>
-  <RefreshCw className={updatePhase === 'checking' ? 'animate-spin' : ''} />
-  {t('检查更新…')}
-  <span className="ml-auto text-[10.5px] tabular-nums text-muted">v{version}</span>
-</button>
+{
+  key: 'check-update',
+  label: t('检查更新…'),
+  onSelect: () => void checkUpdate({ manual: true }),
+}
 ```
 
-- 版本号右侧灰字显示，不抢菜单项主文案。
+- 版本号在 `AboutDialog` 中展示，菜单项保持单行文案。
 - 检查中：`RefreshCw` 旋转。
 - 点击后无更新 → toast；有更新 → 弹窗。
 
@@ -347,7 +347,7 @@ useEffect(() => {
 }, [loaded]);
 ```
 
-2. 监听系统菜单事件（与现有 `menu:export-all` 放在一起）：
+2. 监听 macOS 系统菜单事件（Windows / Linux 由自绘标题栏菜单直接调用 store）：
 
 ```tsx
 listen('menu:check-update', () => void useUpdateStore.getState().check({ manual: true }))
@@ -355,7 +355,7 @@ listen('menu:check-update', () => void useUpdateStore.getState().check({ manual:
 
 3. 挂载 `<UpdateDialog />`（放在 `<ToastContainer />` 同级）。
 
-**自动弹窗不打断输入**：若 3s 到点时焦点在 `input/textarea/contenteditable`（用户正在改节点），每 15s 重试、最多 6 次（约 1.5 分钟）再弹；期间若用户主动点版本号，立即走手动流程。
+**自动弹窗不打断输入**：若 3s 到点时焦点在 `input/textarea/contenteditable`（用户正在改节点），每 15s 重试、最多 6 次（约 1.5 分钟）再弹；期间若用户主动从帮助菜单检查，立即走手动流程。
 
 ### 6.6 版本号展示来源
 
@@ -436,7 +436,7 @@ publish-manifest:
 > ```
 > Tree Todo 2.0.0 · 首个正式版
 > - 树形（脑图）待办：任务无限分层，完成状态沿树自动传播
-> - 新增自动更新：启动时自动检查，也可从顶栏「更多」菜单（macOS 系统菜单）点击「检查更新…」
+> - 新增自动更新：启动时自动检查，也可从自绘标题栏「帮助」菜单（macOS 系统菜单）点击「检查更新…」
 > - Windows 可一键下载安装并重启；macOS 版会打开下载页，需手动安装
 > ```
 
@@ -512,7 +512,7 @@ publish-manifest:
 | U-02 | 无更新时启动 | Win/mac | 无任何弹窗 / toast |
 | U-03 | 点版本号，有更新 | Win/mac | 弹窗；版本号有蓝色下划线且 hover 加深 |
 | U-04 | 点版本号，无更新 | Win/mac | toast「已是最新版本」，5s 自动消失 |
-| U-05 | 顶栏「更多」菜单 / macOS 菜单「检查更新…」有/无更新 | Win/mac | 与 U-03/U-04 一致 |
+| U-05 | 自绘标题栏「帮助」/ macOS 菜单「检查更新…」有/无更新 | Win/mac | 与 U-03/U-04 一致 |
 | U-06 | 点「立即更新」 | Win/mac | 进度从 0 到 100%，安装后自动重启为新版本 |
 | U-07 | 断网后手动检查 | Win/mac | toast 网络错误；应用可用 |
 | U-08 | 从线上真实旧版升级到新版 | Win/mac | 升级成功，文档 / 目录 / 回收站数据完整 |
@@ -567,9 +567,9 @@ publish-manifest:
 - 不在 macOS 调用 `downloadAndInstall`，避免未签名包替换后被 Gatekeeper 拦截；
 - 后续完成签名 + 公证后，只需删掉 `updateStore.install()` 里的 macOS 分支即可恢复应用内安装。
 
-### D2 已选 A：菜单入口放应用内「更多」菜单
+### D2 已选 A：菜单入口放自绘标题栏「帮助」
 
-macOS 放应用名菜单「关于」之后；Windows / Linux 不安装窗口内原生菜单，改由顶栏「更多」菜单提供「检查更新…」并显示版本号，避免与自绘顶栏冲突。
+macOS 放应用名菜单「关于」之后；Windows / Linux 不安装窗口内原生菜单，由自绘标题栏「帮助」菜单提供「检查更新…」，版本号放「关于 Tree Todo」弹窗，避免与原生菜单的窗口内两行布局冲突。
 
 ### D3 已选 A：每次启动检查一次，失败完全静默
 

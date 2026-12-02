@@ -501,6 +501,14 @@ pub fn copy_text(text: String) -> AppResult<()> {
     write_clipboard_text(&text)
 }
 
+/// 读系统剪贴板（纯文本）。编辑菜单把内容粘贴进输入框时使用。
+#[tauri::command]
+pub fn read_clipboard_text() -> AppResult<String> {
+    arboard::Clipboard::new()
+        .and_then(|mut c| c.get_text())
+        .map_err(|e| AppError::BadRequest(format!("读取剪贴板失败: {e}")))
+}
+
 // ── MCP 集成（设置页，docs/06 v2 §4.4 / §9.3）──
 
 /// MCP 配置视图。token 明文返回：设置页要把它复制进 Agent 配置。
