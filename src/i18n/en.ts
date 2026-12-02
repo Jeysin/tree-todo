@@ -210,6 +210,17 @@ export const EN: Record<string, string> = {
   '重命名': 'Rename',
   '删除目录': 'Delete folder',
   '删除文档': 'Delete document',
+  '已选择 {n} 个文档': '{n} documents selected',
+  '归档 {n} 个文档': 'Archive {n} documents',
+  '删除 {n} 个文档': 'Delete {n} documents',
+  '取消选择': 'Clear selection',
+  '至少保留一个文档': 'At least one document must remain',
+  '删除选中的 {n} 个文档？\n\n文档会移入回收站，可随时恢复。':
+    'Delete the {n} selected documents?\n\nThey will be moved to Trash and can be restored anytime.',
+  '已归档 {n} 个文档': 'Archived {n} documents',
+  '已删除 {n} 个文档，可从回收站恢复':
+    'Deleted {n} documents. You can restore them from Trash',
+  '已移动 {n} 个文档': 'Moved {n} documents',
   '没有可选目录': 'No folders available',
   '拖拽调整侧边栏宽度': 'Drag to resize sidebar',
   '移到根目录末尾': 'Move to end of root',

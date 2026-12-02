@@ -14,6 +14,7 @@ import type {
   Affected,
   ArchiveItem,
   ClipboardInfo,
+  DocIndex,
   DocMeta,
   FolderMeta,
   PasteResult,
@@ -238,6 +239,12 @@ interface TodoState {
   createDocument: (name: string, folderId?: string | null) => Promise<string | null>;
   renameDocument: (id: string, name: string) => Promise<void>;
   deleteDocument: (id: string) => Promise<void>;
+  /** 批量删除文档（侧栏多选右键菜单）；逐个移入回收站后统一刷新。 */
+  deleteDocuments: (ids: string[]) => Promise<void>;
+  /** 批量归档文档；只改元数据，最后统一刷新归档页。 */
+  archiveDocuments: (ids: string[]) => Promise<void>;
+  /** 批量移动文档到目录（null = 根层级）。 */
+  moveDocuments: (ids: string[], folderId: string | null) => Promise<void>;
   createFolder: (name: string, parentId: string | null) => Promise<FolderMeta | null>;
   renameFolder: (id: string, name: string) => Promise<void>;
   moveDocument: (id: string, folderId: string | null, position?: number | null) => Promise<void>;
@@ -688,6 +695,20 @@ export const useTodoStore = create<TodoState>((set, get) => ({
     }
   },
 
+  async moveDocuments(ids, folderId) {
+    if (ids.length === 0) return;
+    try {
+      for (const id of ids) await ipc.moveDocument(id, folderId, null);
+      await get().loadDocuments();
+      get().showToast(t('已移动 {n} 个文档', { n: ids.length }));
+    } catch (e) {
+      console.error('moveDocuments failed:', e);
+      // 逐个移动可能只完成了一部分，刷新一次索引让界面与磁盘一致。
+      await get().loadDocuments();
+      get().showToast(errMsg(e, t('移动失败')));
+    }
+  },
+
   async deleteFolder(id) {
     try {
       const folder = get().folders.find(f => f.id === id);
@@ -745,6 +766,35 @@ export const useTodoStore = create<TodoState>((set, get) => ({
       await get().loadTrash();
     } catch (e) {
       console.error('deleteDocument failed:', e);
+      get().showToast(errMsg(e, t('删除文档失败')));
+    }
+  },
+
+  async deleteDocuments(ids) {
+    if (ids.length === 0) return;
+    try {
+      let idx: DocIndex | null = null;
+      for (const id of ids) idx = await ipc.deleteDocument(id);
+      if (!idx) return;
+      const next = idx.lastOpened ?? idx.documents[0]?.id ?? null;
+      set({
+        documents: idx.documents,
+        folders: idx.folders ?? [],
+        currentDocId: next,
+        selectedId: null,
+        selectedIds: [],
+        flashId: null,
+        hideDone: readHideDone(next),
+      });
+      await get().loadTree();
+      await get().loadTrash();
+      get().showToast(t('已删除 {n} 个文档，可从回收站恢复', { n: ids.length }));
+    } catch (e) {
+      console.error('deleteDocuments failed:', e);
+      // 批量删除可能只完成了一部分：重新同步索引、树与回收站。
+      await get().loadDocuments();
+      await get().loadTree();
+      await get().loadTrash();
       get().showToast(errMsg(e, t('删除文档失败')));
     }
   },
@@ -846,6 +896,23 @@ export const useTodoStore = create<TodoState>((set, get) => ({
       );
     } catch (e) {
       console.error('archiveFolder failed:', e);
+      get().showToast(errMsg(e, t('归档失败')));
+    }
+  },
+
+  async archiveDocuments(ids) {
+    if (ids.length === 0) return;
+    try {
+      let idx: DocIndex | null = null;
+      for (const id of ids) idx = await ipc.archiveDocument(id);
+      if (idx) set({ documents: idx.documents, folders: idx.folders ?? [] });
+      await get().loadArchive();
+      get().showToast(t('已归档 {n} 个文档', { n: ids.length }));
+    } catch (e) {
+      console.error('archiveDocuments failed:', e);
+      // 批量归档可能只完成了一部分：重新同步索引与归档列表。
+      await get().loadDocuments();
+      await get().loadArchive();
       get().showToast(errMsg(e, t('归档失败')));
     }
   },

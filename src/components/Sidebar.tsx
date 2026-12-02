@@ -5,9 +5,10 @@
  * - 右键菜单：新建、导出、导入、重命名、归档、删除；空白处右键可新建；
  * - 宽度可拖拽并记忆（localStorage）。
  *
- * 选中态只有一处事实来源（docs/10 §3.4）：页面级高亮 = viewMode（总览 / 回收站 / 设置
- * 由导航区与工具区负责）；文档层的文档高亮直接由 currentDocId 推导，不另存状态；
- * selectedFolderId 只表示「+」的新建落点，与页面级高亮互斥。两者不可能同时为真。
+ * 选中态：页面级高亮 = viewMode（总览 / 回收站 / 设置由导航区与工具区负责）；
+ * 文档行高亮优先取多选集合 docSelection（Ctrl/⌘ 点选、Shift 连选），集合为空时回退到
+ * currentDocId；selectedFolderId 只表示「+」的新建落点，与页面级高亮互斥。
+ * 右键落在多选内时，菜单作用于整个选区，可批量归档 / 移动 / 删除文档。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { confirm } from '@tauri-apps/plugin-dialog';
@@ -27,6 +28,7 @@ import {
   Settings,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 
 import { useT } from '../i18n';
@@ -91,6 +93,8 @@ type DropTarget =
 type MenuState =
   | { x: number; y: number; kind: 'folder'; id: string; name: string }
   | { x: number; y: number; kind: 'doc'; id: string; name: string }
+  /** 多选文档：菜单统一作用于选区内的全部文档。 */
+  | { x: number; y: number; kind: 'docs'; ids: string[] }
   | { x: number; y: number; kind: 'blank' };
 
 interface Editing {
@@ -146,6 +150,9 @@ export function Sidebar() {
   const createDocument = useTodoStore(s => s.createDocument);
   const renameDocument = useTodoStore(s => s.renameDocument);
   const deleteDocument = useTodoStore(s => s.deleteDocument);
+  const deleteDocuments = useTodoStore(s => s.deleteDocuments);
+  const archiveDocuments = useTodoStore(s => s.archiveDocuments);
+  const moveDocuments = useTodoStore(s => s.moveDocuments);
   const createFolder = useTodoStore(s => s.createFolder);
   const renameFolder = useTodoStore(s => s.renameFolder);
   const moveDocument = useTodoStore(s => s.moveDocument);
@@ -157,6 +164,7 @@ export function Sidebar() {
   const exportFolder = useTodoStore(s => s.exportFolder);
   const importBundle = useTodoStore(s => s.importBundle);
   const setViewMode = useTodoStore(s => s.setViewMode);
+  const showToast = useTodoStore(s => s.showToast);
   const lastDocView = useTodoStore(s => s.lastDocView);
   const todayDone = useOverviewStore(s => s.today);
 
@@ -168,6 +176,10 @@ export function Sidebar() {
   const [moveOpen, setMoveOpen] = useState(false);
   /** 侧边栏里选中的目录（= 「+」的新建落点；不表示页面，页面高亮由 viewMode 决定）。 */
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
+  /** 文档多选集合（Ctrl/⌘ 点选、Shift 连选），用于右键批量操作；为空时高亮回退到 currentDocId。 */
+  const [docSelection, setDocSelection] = useState<string[]>([]);
+  /** Shift 连选的起点（最近一次单击 / Ctrl 点选的文档）。 */
+  const docAnchorRef = useRef<string | null>(null);
   const [addMenu, setAddMenu] = useState(false);
   /** 拖拽源 / 当前落点（指针拖拽，用于排序与换目录）。 */
   const [drag, setDrag] = useState<{ kind: ItemKind; id: string } | null>(null);
@@ -299,11 +311,27 @@ export function Sidebar() {
     if (!activeFolders.some(f => f.id === selectedFolderId)) setSelectedFolderId(null);
   }, [activeFolders, selectedFolderId]);
 
-  // 进入全局层（总览 / 回收站 / 设置）时清掉目录选中：
+  // 进入全局层（总览 / 回收站 / 设置）时清掉目录与文档多选：
   // 树上不再有任何行高亮，视觉上只留导航区那一个「当前页」。
   useEffect(() => {
-    if (!inDocLayer) setSelectedFolderId(null);
+    if (!inDocLayer) {
+      setSelectedFolderId(null);
+      setDocSelection([]);
+    }
   }, [inDocLayer]);
+
+  // 文档被删除 / 归档 / 恢复后剔除多选里的失效 id，避免批量菜单指向不存在的文档。
+  useEffect(() => {
+    setDocSelection(prev => {
+      if (prev.length === 0) return prev;
+      const alive = new Set(activeDocuments.map(d => d.id));
+      const next = prev.filter(id => alive.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+    if (docAnchorRef.current && !activeDocuments.some(d => d.id === docAnchorRef.current)) {
+      docAnchorRef.current = null;
+    }
+  }, [activeDocuments]);
 
   /**
    * 在全局层里操作文档树（点目录 / 新建目录）时先回到文档层：
@@ -311,6 +339,20 @@ export function Sidebar() {
    */
   const ensureDocLayer = () => {
     if (!inDocLayer) setViewMode(lastDocView);
+  };
+
+  const clearDocSelection = () => {
+    setDocSelection([]);
+    docAnchorRef.current = null;
+  };
+
+  /** Shift 连选：取起点到目标之间当前可见的文档行（折叠目录里的文档不参与）。 */
+  const docRange = (anchorId: string, targetId: string): string[] => {
+    const ids = tree.filter(r => r.kind === 'doc').map(r => r.id);
+    const a = ids.indexOf(anchorId);
+    const b = ids.indexOf(targetId);
+    if (a < 0 || b < 0) return [targetId];
+    return ids.slice(Math.min(a, b), Math.max(a, b) + 1);
   };
 
   /** 移动目标：目录不能移进自己或自己的子孙。 */
@@ -405,13 +447,16 @@ export function Sidebar() {
     e.preventDefault();
     e.stopPropagation();
     setMoveOpen(false);
-    setMenu({
-      x: Math.min(e.clientX, window.innerWidth - 208),
-      y: Math.min(e.clientY, window.innerHeight - 304),
-      kind: row.kind,
-      id: row.id,
-      name: row.name,
-    });
+    const x = Math.min(e.clientX, window.innerWidth - 208);
+    const y = Math.min(e.clientY, window.innerHeight - 304);
+    // 右键落在多选内：菜单作用于整个选区；否则收敛为单行菜单。
+    if (row.kind === 'doc' && docSelection.length > 1 && docSelection.includes(row.id)) {
+      setMenu({ x, y, kind: 'docs', ids: docSelection });
+      return;
+    }
+    clearDocSelection();
+    if (row.kind === 'doc') docAnchorRef.current = row.id;
+    setMenu({ x, y, kind: row.kind, id: row.id, name: row.name });
   };
 
   const beginRename = (kind: ItemKind, id: string, name: string) => {
@@ -519,12 +564,36 @@ export function Sidebar() {
     void deleteDocument(id);
   };
 
+  /** 多选批量删除：至少保留一个文档（与后端 LastDocument 约束一致）。 */
+  const handleDeleteDocs = async (ids: string[]) => {
+    if (ids.length === 0) return;
+    if (ids.length >= documents.length) {
+      showToast(t('至少保留一个文档'));
+      return;
+    }
+    const ok = await confirm(
+      t('删除选中的 {n} 个文档？\n\n文档会移入回收站，可随时恢复。', { n: ids.length }),
+      {
+        title: t('删除 {n} 个文档', { n: ids.length }),
+        kind: 'warning',
+        okLabel: t('移入回收站'),
+        cancelLabel: t('取消'),
+      },
+    );
+    if (!ok) return;
+    clearDocSelection();
+    void deleteDocuments(ids);
+  };
+
   const doMove = (targetFolderId: string | null) => {
     const target = menu;
     setMenu(null);
     setMoveOpen(false);
     if (!target || target.kind === 'blank') return;
-    if (target.kind === 'folder') void moveFolder(target.id, targetFolderId);
+    if (target.kind === 'docs') {
+      clearDocSelection();
+      void moveDocuments(target.ids, targetFolderId);
+    } else if (target.kind === 'folder') void moveFolder(target.id, targetFolderId);
     else void moveDocument(target.id, targetFolderId);
   };
 
@@ -753,7 +822,12 @@ export function Sidebar() {
     const up = () => pointerApiRef.current.finish(true);
     const cancel = () => pointerApiRef.current.finish(false);
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && draggingRef.current) pointerApiRef.current.finish(false);
+      if (e.key !== 'Escape') return;
+      if (draggingRef.current) pointerApiRef.current.finish(false);
+      else {
+        setDocSelection([]);
+        docAnchorRef.current = null;
+      }
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
@@ -823,6 +897,7 @@ export function Sidebar() {
           const el = e.target as HTMLElement;
           if (el.closest('[data-sidebar-row]') || el.closest('[data-sidebar-action]')) return;
           setSelectedFolderId(null);
+          clearDocSelection();
         }}
         onContextMenu={e => {
           const el = e.target as HTMLElement;
@@ -830,6 +905,7 @@ export function Sidebar() {
           e.preventDefault();
           setAddMenu(false);
           setMoveOpen(false);
+          clearDocSelection();
           setMenu({
             x: Math.min(e.clientX, window.innerWidth - 208),
             y: Math.min(e.clientY, window.innerHeight - 132),
@@ -886,7 +962,11 @@ export function Sidebar() {
           const isFolder = row.kind === 'folder';
           const selected =
             inDocLayer &&
-            (isFolder ? row.id === selectedFolderId : !selectedFolderId && row.id === currentDocId);
+            (isFolder
+              ? row.id === selectedFolderId
+              : docSelection.length > 0
+                ? docSelection.includes(row.id)
+                : !selectedFolderId && row.id === currentDocId);
           const open = isFolder && !collapsed.has(row.id);
           const isDragSource = drag?.kind === row.kind && drag.id === row.id;
           const dropZone =
@@ -902,15 +982,45 @@ export function Sidebar() {
               data-kind={row.kind}
               data-id={row.id}
               onPointerDown={e => handlePointerDown(e, row)}
-              onClick={() => {
+              onClick={e => {
                 if (isEditing || suppressClickRef.current) return;
                 if (isFolder) {
                   // 单击目录 = 选中（「+」的新建落点）；展开/折叠走左侧箭头
+                  clearDocSelection();
                   setSelectedFolderId(row.id);
                   ensureDocLayer();
                   return;
                 }
-                // 单击文档 = 打开并高亮，同时清掉目录落点
+                // Shift 连选 / Ctrl(⌘) 增量选只改变选区，不切换正在编辑的文档。
+                if (e.shiftKey && !(e.ctrlKey || e.metaKey)) {
+                  const anchor = docAnchorRef.current;
+                  setDocSelection(anchor ? docRange(anchor, row.id) : [row.id]);
+                  docAnchorRef.current = anchor ?? row.id;
+                  setSelectedFolderId(null);
+                  ensureDocLayer();
+                  return;
+                }
+                if (e.ctrlKey || e.metaKey) {
+                  setDocSelection(prev => {
+                    // 首次增量选时把当前文档并入选区，视觉上「已打开的文档」也算选中。
+                    const base =
+                      prev.length === 0 &&
+                      currentDocId &&
+                      activeDocuments.some(d => d.id === currentDocId)
+                        ? [currentDocId]
+                        : prev;
+                    return base.includes(row.id)
+                      ? base.filter(id => id !== row.id)
+                      : [...base, row.id];
+                  });
+                  docAnchorRef.current = row.id;
+                  setSelectedFolderId(null);
+                  ensureDocLayer();
+                  return;
+                }
+                // 普通单击 = 单选并打开文档，同时清掉目录落点
+                setDocSelection([row.id]);
+                docAnchorRef.current = row.id;
                 setSelectedFolderId(null);
                 if (row.id !== currentDocId) void switchDocument(row.id);
                 // 已在同一文档：从全局层（总览 / 回收站 / 设置）回到上次的文档视图
@@ -1215,6 +1325,85 @@ export function Sidebar() {
               >
                 <Trash2 className="w-3.5 h-3.5 text-muted" />
                 {t('删除目录')}
+              </button>
+            </>
+          ) : menu.kind === 'docs' ? (
+            <>
+              <div className="px-3 h-7 flex items-center text-[11px] text-muted select-none">
+                {t('已选择 {n} 个文档', { n: menu.ids.length })}
+              </div>
+              <div className="my-1 border-t border-border" />
+              <button
+                onClick={() => {
+                  const ids = menu.ids;
+                  setMenu(null);
+                  clearDocSelection();
+                  void archiveDocuments(ids);
+                }}
+                className={menuItemClass}
+              >
+                <Archive className="w-3.5 h-3.5 text-muted" />
+                {t('归档 {n} 个文档', { n: menu.ids.length })}
+              </button>
+              <div
+                className="relative"
+                onMouseEnter={() => setMoveOpen(true)}
+                onMouseLeave={() => setMoveOpen(false)}
+              >
+                <button onClick={() => setMoveOpen(v => !v)} className={menuItemClass}>
+                  <FolderInput className="w-3.5 h-3.5 text-muted" />
+                  {t('移动到…')}
+                  <ChevronRight className="w-3 h-3 ml-auto text-muted" />
+                </button>
+                {moveOpen && (
+                  <div className="absolute left-full top-0 ml-1 w-52 max-h-64 overflow-y-auto rounded-lg border border-border bg-elevated shadow-xl py-1">
+                    <button onClick={() => doMove(null)} className={menuItemClass}>
+                      <Folder className="w-3.5 h-3.5 text-muted" />
+                      {t('根目录')}
+                    </button>
+                    {moveTargets.map(f => (
+                      <button
+                        key={f.id}
+                        onClick={() => doMove(f.id)}
+                        style={{ paddingLeft: 12 + f.depth * 12 }}
+                        className="w-full flex items-center gap-2 pr-3 h-8 text-[13px] text-primary hover:bg-base transition-colors"
+                      >
+                        <Folder className="w-3 h-3 text-muted shrink-0" />
+                        <span className="truncate">{f.name}</span>
+                      </button>
+                    ))}
+                    {moveTargets.length === 0 && (
+                      <div className="px-3 py-2 text-[12px] text-muted">{t('没有可选目录')}</div>
+                    )}
+                  </div>
+                )}
+              </div>
+              <div className="my-1 border-t border-border" />
+              <button
+                disabled={menu.ids.length >= documents.length}
+                title={
+                  menu.ids.length >= documents.length ? t('至少保留一个文档') : undefined
+                }
+                onClick={() => {
+                  const ids = menu.ids;
+                  setMenu(null);
+                  void handleDeleteDocs(ids);
+                }}
+                className="w-full flex items-center gap-2 px-3 h-8 text-[13px] text-red-500 hover:bg-red-500/10 disabled:text-muted disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                {t('删除 {n} 个文档', { n: menu.ids.length })}
+              </button>
+              <div className="my-1 border-t border-border" />
+              <button
+                onClick={() => {
+                  setMenu(null);
+                  clearDocSelection();
+                }}
+                className={menuItemClass}
+              >
+                <X className="w-3.5 h-3.5 text-muted" />
+                {t('取消选择')}
               </button>
             </>
           ) : (
