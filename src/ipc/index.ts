@@ -8,6 +8,7 @@ import { invoke } from '@tauri-apps/api/core';
 import type {
   Affected,
   AppSettings,
+  ArchiveItem,
   ClipboardInfo,
   CopyResult,
   CreateResult,
@@ -100,6 +101,16 @@ export const ipc = {
   restoreTrash: (id: string): Promise<DocIndex> => invoke('restore_trash', { id }),
   purgeTrash: (id: string): Promise<DocIndex> => invoke('purge_trash', { id }),
   emptyTrash: (): Promise<DocIndex> => invoke('empty_trash'),
+
+  // ── 归档（v2.2：只写元数据标记，不移动文件）──
+  /** 归档文档；已归档 / 已随目录归档时幂等返回。 */
+  archiveDocument: (id: string): Promise<DocIndex> => invoke('archive_document', { id }),
+  /** 归档目录（整棵子树隐藏为一个归档条目）。 */
+  archiveFolder: (id: string): Promise<DocIndex> => invoke('archive_folder', { id }),
+  /** 归档页列表（文档 + 目录，按归档时间倒序）。 */
+  listArchive: (): Promise<ArchiveItem[]> => invoke('list_archive'),
+  /** 从归档恢复文档或目录（仅清除归档标记）。 */
+  restoreArchive: (id: string): Promise<DocIndex> => invoke('restore_archive', { id }),
 
   // ── 多文档 / 目录（v0.3 / v0.5）──
   listDocuments: (): Promise<DocIndex> => invoke('list_documents'),

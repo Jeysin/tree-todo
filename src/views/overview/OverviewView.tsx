@@ -2,7 +2,7 @@
  * 总览（docs/10 §7）：全局层唯一入口，跨全部活动文档的叶子完成记录。
  * 数据来自 global.db 聚合（Rust 侧计算），本组件不做任何统计运算。
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CalendarDays, Flame, Info, Layers, Loader2, TrendingUp } from 'lucide-react';
 
 import { DocPicker } from '../../components/DocPicker';
@@ -30,6 +30,15 @@ export function OverviewView() {
 
   const documents = useTodoStore(s => s.documents);
   const folders = useTodoStore(s => s.folders);
+  /** 已归档的文档 / 目录 id：范围选择器里只做标记，统计口径照常包含。 */
+  const archivedIds = useMemo(
+    () =>
+      new Set([
+        ...documents.filter(d => d.archivedAt).map(d => d.id),
+        ...folders.filter(f => f.archivedAt).map(f => f.id),
+      ]),
+    [documents, folders],
+  );
 
   const containerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -67,7 +76,7 @@ export function OverviewView() {
   const days = response?.days ?? [];
   const hasAny = (response?.totalLeafDone ?? 0) > 0;
   const infoText = t(
-    '统计的是当前仍存在的叶子任务的完成时间。父节点是分类，不计入；删除任务、或把文档移入回收站，会让对应日期的数字减少。回收站里的文档从恢复那一刻起重新计入。按当前时区划分日期，更换时区后历史会重新归位。',
+    '统计的是当前仍存在的叶子任务的完成时间。父节点是分类，不计入；归档的文档仍计入统计；删除任务、或把文档移入回收站，会让对应日期的数字减少。回收站里的文档从恢复那一刻起重新计入。按当前时区划分日期，更换时区后历史会重新归位。',
   );
 
   return (
@@ -85,7 +94,7 @@ export function OverviewView() {
             <p className="mt-1 text-[12px] text-muted">
               {scopeDoc
                 ? t('「{name}」的叶子任务完成记录 · 不含回收站', { name: scopeDoc.name })
-                : t('全部文档的叶子任务完成记录 · 不含回收站')}
+                : t('全部文档（含已归档）的叶子任务完成记录 · 不含回收站')}
             </p>
           </div>
 
@@ -93,6 +102,7 @@ export function OverviewView() {
             <DocPicker
               documents={documents}
               folders={folders}
+              archivedIds={archivedIds}
               value={scopeDoc?.id ?? null}
               onChange={id => setScope(id ? { kind: 'document', docId: id } : { kind: 'all' })}
               allLabel={t('全部文档')}

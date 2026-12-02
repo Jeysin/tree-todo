@@ -283,6 +283,10 @@ pub struct DocMeta {
     /// v1.1：文档默认工作区（索引缓存；文档库 doc_meta 有副本）。
     #[serde(default)]
     pub workspace: Option<String>,
+    /// v2.2：归档时间；None = 活动文档。
+    /// 归档只影响侧栏展示与归档页归类，不改变文件位置、可编辑性与统计口径。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archived_at: Option<String>,
 }
 
 /// 目录元数据（v0.5 侧边栏层级结构）：目录只存在于索引里，可嵌套。
@@ -297,6 +301,29 @@ pub struct FolderMeta {
     /// 侧边栏同级排序（v0.6：分数定位法，目录与文档共享坐标）。
     #[serde(default)]
     pub position: f64,
+    /// v2.2：归档时间；None = 活动目录。归档目录的子树内不存在独立的归档标记。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archived_at: Option<String>,
+}
+
+/// 归档页列表项（v2.2）：文档 / 目录统一形态。
+/// 目录条目携带整棵子树的元数据，供前端展开渲染；这是运行时 DTO，不落盘。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiveItem {
+    pub id: String,
+    /// "doc" | "folder"
+    pub kind: String,
+    pub name: String,
+    pub archived_at: String,
+    /// 目录条目为子树内文档数；文档条目固定为 1。
+    pub document_count: usize,
+    /// 目录条目的子目录数（不含自身）；文档条目为 0。
+    pub folder_count: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub folders: Vec<FolderMeta>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub documents: Vec<DocMeta>,
 }
 
 /// 文档索引（app_data_dir/documents.json）。

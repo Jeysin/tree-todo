@@ -2,7 +2,7 @@
  * 左侧文档边栏（docs/05 M3 / v0.5 / v0.6）：
  * - 目录层级树：目录可嵌套，目录下可新建目录 / 文档；
  * - 拖拽调整同级顺序、拖进 / 拖出目录，拖到空白处回到根层级末尾；
- * - 右键菜单：新建、导出、导入、重命名、删除；空白处右键可新建；
+ * - 右键菜单：新建、导出、导入、重命名、归档、删除；空白处右键可新建；
  * - 宽度可拖拽并记忆（localStorage）。
  *
  * 选中态只有一处事实来源（docs/10 §3.4）：页面级高亮 = viewMode（总览 / 回收站 / 设置
@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { confirm } from '@tauri-apps/plugin-dialog';
 import {
+  Archive,
   ChevronDown,
   ChevronRight,
   Download,
@@ -21,7 +22,6 @@ import {
   FolderOpen,
   FolderPlus,
   LayoutDashboard,
-  Loader2,
   Pencil,
   Plus,
   Settings,
@@ -29,13 +29,11 @@ import {
   Upload,
 } from 'lucide-react';
 
-import { AppIcon } from './AppIcon';
 import { useT } from '../i18n';
-import { ipc } from '../ipc';
+import { isDocArchived, splitActiveTree } from '../lib/archive';
 import { compareDocSiblings as compareSiblings } from '../lib/docTree';
 import { useOverviewStore } from '../stores/overviewStore';
 import { isDocViewMode, useTodoStore } from '../stores/todoStore';
-import { useUpdateStore } from '../stores/updateStore';
 import type { DocMeta, FolderMeta } from '../ipc/types';
 
 const WIDTH_KEY = 'tree-todo.sidebarWidth';
@@ -103,13 +101,47 @@ interface Editing {
 const NEW_DOC_NAME_KEY = '未命名文档';
 const NEW_FOLDER_NAME_KEY = '未命名目录';
 
+/** 底部工具区三格按钮：图标在上、文字在下，避免窄侧栏里图标挤在一起。 */
+function SidebarToolButton({
+  active,
+  icon,
+  label,
+  title,
+  onClick,
+}: {
+  active: boolean;
+  icon: React.ReactNode;
+  label: string;
+  title: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-current={active ? 'page' : undefined}
+      aria-label={label}
+      onClick={onClick}
+      title={title}
+      className={[
+        'h-11 rounded-md flex flex-col items-center justify-center gap-1 transition-colors',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
+        active
+          ? 'bg-elevated text-accent shadow-sm'
+          : 'text-muted hover:bg-surface/70 hover:text-primary',
+      ].join(' ')}
+    >
+      {icon}
+      <span className="text-[10.5px] leading-none">{label}</span>
+    </button>
+  );
+}
+
 export function Sidebar() {
   const t = useT();
   const documents = useTodoStore(s => s.documents);
   const folders = useTodoStore(s => s.folders);
   const currentDocId = useTodoStore(s => s.currentDocId);
   const viewMode = useTodoStore(s => s.viewMode);
-  const trash = useTodoStore(s => s.trash);
   const switchDocument = useTodoStore(s => s.switchDocument);
   const createDocument = useTodoStore(s => s.createDocument);
   const renameDocument = useTodoStore(s => s.renameDocument);
@@ -119,14 +151,14 @@ export function Sidebar() {
   const moveDocument = useTodoStore(s => s.moveDocument);
   const moveFolder = useTodoStore(s => s.moveFolder);
   const deleteFolder = useTodoStore(s => s.deleteFolder);
+  const archiveDocument = useTodoStore(s => s.archiveDocument);
+  const archiveFolder = useTodoStore(s => s.archiveFolder);
   const exportDocument = useTodoStore(s => s.exportDocument);
   const exportFolder = useTodoStore(s => s.exportFolder);
   const importBundle = useTodoStore(s => s.importBundle);
   const setViewMode = useTodoStore(s => s.setViewMode);
   const lastDocView = useTodoStore(s => s.lastDocView);
   const todayDone = useOverviewStore(s => s.today);
-  const updatePhase = useUpdateStore(s => s.phase);
-  const checkUpdate = useUpdateStore(s => s.check);
 
   const [width, setWidth] = useState(readWidth);
   const [collapsed, setCollapsed] = useState<Set<string>>(readCollapsed);
@@ -140,7 +172,6 @@ export function Sidebar() {
   /** 拖拽源 / 当前落点（指针拖拽，用于排序与换目录）。 */
   const [drag, setDrag] = useState<{ kind: ItemKind; id: string } | null>(null);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
-  const [version, setVersion] = useState('');
   const dragRef = useRef<{ startX: number; startWidth: number } | null>(null);
   const widthRef = useRef(width);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -171,6 +202,12 @@ export function Sidebar() {
   widthRef.current = width;
   dropTargetRef.current = dropTarget;
 
+  /** 活动树：归档目录的整棵子树都排除，避免子项被提升到根层级。 */
+  const { activeDocuments, activeFolders } = useMemo(
+    () => splitActiveTree(documents, folders),
+    [documents, folders],
+  );
+
   /** 每个父级下目录与文档合并排序后的条目（v0.6：共享 position 坐标）。 */
   const siblingsByParent = useMemo(() => {
     type Entry = {
@@ -186,7 +223,7 @@ export function Sidebar() {
     const push = (parent: string | null, entry: Entry) => {
       (map.get(parent) ?? map.set(parent, []).get(parent)!).push(entry);
     };
-    for (const f of folders) {
+    for (const f of activeFolders) {
       push(f.parentId ?? null, {
         kind: 'folder',
         id: f.id,
@@ -196,7 +233,7 @@ export function Sidebar() {
         folder: f,
       });
     }
-    for (const d of documents) {
+    for (const d of activeDocuments) {
       push(d.folderId ?? null, {
         kind: 'doc',
         id: d.id,
@@ -208,7 +245,7 @@ export function Sidebar() {
     }
     for (const list of map.values()) list.sort(compareSiblings);
     return map;
-  }, [documents, folders]);
+  }, [activeDocuments, activeFolders]);
 
   const tree = useMemo<TreeRow[]>(() => {
     const rows: TreeRow[] = [];
@@ -246,27 +283,21 @@ export function Sidebar() {
     return out;
   }, [siblingsByParent]);
 
-  // 左上角版本号（取自 Tauri 包版本）。
-  useEffect(() => {
-    void ipc
-      .getAppVersion()
-      .then(v => setVersion(v))
-      .catch(() => {});
-  }, []);
-
   const currentDoc = documents.find(d => d.id === currentDocId) ?? null;
+  const currentDocArchived = currentDoc ? isDocArchived(currentDoc, folders) : false;
   /** 是否停在文档层（tree / flat / stats）——决定树里是否该有行高亮。 */
   const inDocLayer = isDocViewMode(viewMode);
-  const addTargetId = selectedFolderId ?? currentDoc?.folderId ?? null;
+  // 当前文档已归档时，不把「+」落点放进它所在的（可能已归档的）目录。
+  const addTargetId = selectedFolderId ?? (currentDocArchived ? null : (currentDoc?.folderId ?? null));
   const addTargetName = addTargetId
-    ? (folders.find(f => f.id === addTargetId)?.name ?? t('根目录'))
+    ? (activeFolders.find(f => f.id === addTargetId)?.name ?? t('根目录'))
     : t('根目录');
 
-  // 选中的目录被删掉后清空选中，避免「+」指向不存在的目录。
+  // 选中的目录被删掉 / 归档后清空选中，避免「+」指向不存在的目录。
   useEffect(() => {
     if (!selectedFolderId) return;
-    if (!folders.some(f => f.id === selectedFolderId)) setSelectedFolderId(null);
-  }, [folders, selectedFolderId]);
+    if (!activeFolders.some(f => f.id === selectedFolderId)) setSelectedFolderId(null);
+  }, [activeFolders, selectedFolderId]);
 
   // 进入全局层（总览 / 回收站 / 设置）时清掉目录选中：
   // 树上不再有任何行高亮，视觉上只留导航区那一个「当前页」。
@@ -289,11 +320,11 @@ export function Sidebar() {
     const excluded = new Set<string>();
     const collect = (id: string) => {
       excluded.add(id);
-      for (const f of folders) if (f.parentId === id) collect(f.id);
+      for (const f of activeFolders) if (f.parentId === id) collect(f.id);
     };
     collect(menu.id);
     return flatFolders.filter(f => !excluded.has(f.id));
-  }, [menu, folders, flatFolders]);
+  }, [menu, activeFolders, flatFolders]);
 
   const toggleFolder = useCallback((id: string) => {
     setCollapsed(prev => {
@@ -376,7 +407,7 @@ export function Sidebar() {
     setMoveOpen(false);
     setMenu({
       x: Math.min(e.clientX, window.innerWidth - 208),
-      y: Math.min(e.clientY, window.innerHeight - 232),
+      y: Math.min(e.clientY, window.innerHeight - 304),
       kind: row.kind,
       id: row.id,
       name: row.name,
@@ -509,11 +540,11 @@ export function Sidebar() {
       while (cur && !seen.has(cur)) {
         if (cur === ancestorId) return true;
         seen.add(cur);
-        cur = folders.find(f => f.id === cur)?.parentId ?? null;
+        cur = activeFolders.find(f => f.id === cur)?.parentId ?? null;
       }
       return false;
     },
-    [folders],
+    [activeFolders],
   );
 
   const canDrop = (
@@ -752,29 +783,8 @@ export function Sidebar() {
         drag ? 'cursor-grabbing [&_*]:cursor-grabbing' : '',
       ].join(' ')}
     >
-      <div className="relative flex items-center gap-2 px-3.5 h-12 border-b border-border shrink-0">
-        <AppIcon size={22} />
-        <span className="text-[15px] font-semibold tracking-tight text-primary select-none">
-          Tree Todo
-        </span>
-        {version && (
-          <button
-            type="button"
-            onClick={() => void checkUpdate({ manual: true })}
-            disabled={updatePhase === 'checking'}
-            title={updatePhase === 'downloading' ? t('查看更新进度') : t('检查更新')}
-            className="inline-flex select-none items-center gap-1 text-[11px] tabular-nums text-accent underline decoration-accent/40 underline-offset-2 transition-colors hover:decoration-accent disabled:cursor-default disabled:opacity-50"
-          >
-            v{version}
-            {(updatePhase === 'checking' || updatePhase === 'downloading') && (
-              <Loader2 className="h-2.5 w-2.5 animate-spin" />
-            )}
-          </button>
-        )}
-      </div>
-
       {/* 导航区（docs/10 §3.4）：全局层入口常驻，与下方文档树用分隔线隔开 */}
-      <div className="px-2 pt-2 pb-2 border-b border-border/60 shrink-0">
+      <div className="px-2 pt-2.5 pb-2 border-b border-border/60 shrink-0">
         <button
           type="button"
           onClick={() => setViewMode('overview')}
@@ -1020,34 +1030,30 @@ export function Sidebar() {
         )}
       </div>
 
-      <div className="border-t border-border px-2 py-1 shrink-0 flex items-center justify-between">
-        <button
-          onClick={() => setViewMode('trash')}
-          className={[
-            'relative w-7 h-7 rounded-md flex items-center justify-center transition-colors',
-            viewMode === 'trash' ? 'bg-accent/12 text-accent' : 'text-muted hover:bg-base hover:text-primary',
-          ].join(' ')}
-          title={t('回收站')}
-          aria-label={t('回收站')}
-        >
-          <Trash2 className="w-4 h-4" />
-          {trash.length > 0 && (
-            <span className="absolute -top-0.5 -right-0.5 min-w-3.5 h-3.5 px-0.5 rounded-full bg-accent text-white text-[9px] leading-3.5 text-center">
-              {trash.length}
-            </span>
-          )}
-        </button>
-        <button
-          onClick={() => setViewMode('settings')}
-          className={[
-            'w-7 h-7 rounded-md flex items-center justify-center transition-colors',
-            viewMode === 'settings' ? 'bg-accent/12 text-accent' : 'text-muted hover:bg-base hover:text-primary',
-          ].join(' ')}
-          title={t('设置（Ctrl+,）')}
-          aria-label={t('设置')}
-        >
-          <Settings className="w-4 h-4" />
-        </button>
+      <div className="border-t border-border px-1.5 py-1.5 shrink-0">
+        <div className="grid grid-cols-3 gap-[2px] rounded-lg bg-base/60 p-[2px]">
+          <SidebarToolButton
+            active={viewMode === 'archive'}
+            icon={<Archive className="w-4 h-4" />}
+            label={t('归档')}
+            title={t('归档箱（Ctrl/⌘+5）')}
+            onClick={() => setViewMode('archive')}
+          />
+          <SidebarToolButton
+            active={viewMode === 'trash'}
+            icon={<Trash2 className="w-4 h-4" />}
+            label={t('回收站')}
+            title={t('回收站')}
+            onClick={() => setViewMode('trash')}
+          />
+          <SidebarToolButton
+            active={viewMode === 'settings'}
+            icon={<Settings className="w-4 h-4" />}
+            label={t('设置')}
+            title={t('设置（Ctrl+,）')}
+            onClick={() => setViewMode('settings')}
+          />
+        </div>
       </div>
 
       {/* 宽度拖拽手柄 */}
@@ -1190,6 +1196,17 @@ export function Sidebar() {
               </button>
               <button
                 onClick={() => {
+                  const id = menu.id;
+                  setMenu(null);
+                  void archiveFolder(id);
+                }}
+                className={menuItemClass}
+              >
+                <Archive className="w-3.5 h-3.5 text-muted" />
+                {t('归档')}
+              </button>
+              <button
+                onClick={() => {
                   const { id, name } = menu;
                   setMenu(null);
                   void handleDeleteFolder(id, name);
@@ -1257,6 +1274,17 @@ export function Sidebar() {
               >
                 <Pencil className="w-3.5 h-3.5 text-muted" />
                 {t('重命名')}
+              </button>
+              <button
+                onClick={() => {
+                  const id = menu.id;
+                  setMenu(null);
+                  void archiveDocument(id);
+                }}
+                className={menuItemClass}
+              >
+                <Archive className="w-3.5 h-3.5 text-muted" />
+                {t('归档')}
               </button>
               <button
                 onClick={() => {

@@ -187,6 +187,8 @@ export interface DocMeta {
   createdAt: string;
   /** 侧边栏同级排序（v0.6：与目录共享坐标）。 */
   position: number;
+  /** v2.2：归档时间；缺省 / null 表示活动文档。归档不影响文件位置与统计。 */
+  archivedAt?: string | null;
 }
 
 /** 目录元数据（v0.5）：可嵌套，只存在于 documents.json 索引里。 */
@@ -197,6 +199,23 @@ export interface FolderMeta {
   createdAt: string;
   /** 侧边栏同级排序（v0.6：与文档共享坐标）。 */
   position: number;
+  /** v2.2：归档时间；缺省 / null 表示活动目录。 */
+  archivedAt?: string | null;
+}
+
+/** 归档页列表项（v2.2）：文档 / 目录统一形态。 */
+export interface ArchiveItem {
+  id: string;
+  kind: 'doc' | 'folder';
+  name: string;
+  archivedAt: string;
+  /** 目录条目为子树文档数；文档条目为 1。 */
+  documentCount: number;
+  /** 目录条目的子目录数（不含自身）；文档条目为 0。 */
+  folderCount: number;
+  /** 仅目录条目：包含根目录在内的整棵子树。 */
+  folders?: FolderMeta[];
+  documents?: DocMeta[];
 }
 
 /** 应用设置（v0.6：设置页读写）。 */

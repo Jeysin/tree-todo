@@ -15,6 +15,7 @@ import { initRunEvents, useRunStore } from './stores/runStore';
 import { useTodoStore } from './stores/todoStore';
 import { useUpdateStore } from './stores/updateStore';
 import { FlatView } from './views/flat/FlatView';
+import { ArchiveView } from './views/archive/ArchiveView';
 import { OverviewView } from './views/overview/OverviewView';
 import { SettingsView } from './views/settings/SettingsView';
 import { StatsView } from './views/stats/StatsView';
@@ -28,6 +29,7 @@ function App() {
   const loadTree = useTodoStore(s => s.loadTree);
   const loadDocuments = useTodoStore(s => s.loadDocuments);
   const loadTrash = useTodoStore(s => s.loadTrash);
+  const loadArchive = useTodoStore(s => s.loadArchive);
   const refreshClipboard = useTodoStore(s => s.refreshClipboard);
   const setViewMode = useTodoStore(s => s.setViewMode);
   const undo = useTodoStore(s => s.undo);
@@ -38,9 +40,10 @@ function App() {
     void loadDocuments();
     void loadTree();
     void loadTrash();
+    void loadArchive();
     void refreshClipboard();
     void useOverviewStore.getState().refreshToday();
-  }, [loadDocuments, loadTree, loadTrash, refreshClipboard]);
+  }, [loadDocuments, loadTree, loadTrash, loadArchive, refreshClipboard]);
 
   // 语言（含系统时区推断出的默认值）同步到原生菜单；设置页切换后也会重建菜单。
   const lang = useLang();
@@ -116,6 +119,9 @@ function App() {
       } else if (key === '4') {
         e.preventDefault();
         setViewMode('overview');
+      } else if (key === '5') {
+        e.preventDefault();
+        setViewMode('archive');
       } else if (key === ',') {
         e.preventDefault();
         setViewMode('settings');
@@ -190,10 +196,15 @@ function App() {
             {viewMode === 'flat' && <FlatView />}
             {viewMode === 'stats' && <StatsView />}
             {viewMode === 'overview' && <OverviewView />}
+            {viewMode === 'archive' && <ArchiveView />}
             {viewMode === 'trash' && <TrashView />}
             {viewMode === 'settings' && <SettingsView />}
-            {viewMode !== 'settings' && viewMode !== 'overview' && <NodeDetailPanel />}
-            {viewMode !== 'settings' && viewMode !== 'overview' && <RunDrawer />}
+            {viewMode !== 'settings' && viewMode !== 'overview' && viewMode !== 'archive' && (
+              <NodeDetailPanel />
+            )}
+            {viewMode !== 'settings' && viewMode !== 'overview' && viewMode !== 'archive' && (
+              <RunDrawer />
+            )}
           </main>
           <StatusBar />
         </div>

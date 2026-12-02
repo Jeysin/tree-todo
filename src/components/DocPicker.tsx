@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  Archive,
   Check,
   ChevronDown,
   ChevronRight,
@@ -56,6 +57,8 @@ export interface DocPickerProps {
   disabled?: boolean;
   className?: string;
   ariaLabel?: string;
+  /** 需要标记为「已归档」的文档 / 目录 id（总览范围选择器用）。 */
+  archivedIds?: ReadonlySet<string>;
 }
 
 interface Row {
@@ -82,6 +85,7 @@ export function DocPicker({
   disabled = false,
   className = '',
   ariaLabel,
+  archivedIds,
 }: DocPickerProps) {
   const t = useT();
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -426,6 +430,16 @@ export function DocPicker({
                       <span className="block truncate">{row.name}</span>
                       {row.path && <span className="block truncate text-[10.5px] text-muted/80">{row.path}</span>}
                     </span>
+
+                    {archivedIds?.has(row.id) && (
+                      <span
+                        title={t('已归档')}
+                        aria-label={t('已归档')}
+                        className="shrink-0 text-muted/70"
+                      >
+                        <Archive className="h-3 w-3" />
+                      </span>
+                    )}
 
                     {row.kind === 'folder' && (row.count ?? 0) > 0 && (
                       <span className="shrink-0 text-[10.5px] tabular-nums text-muted/70">{row.count}</span>

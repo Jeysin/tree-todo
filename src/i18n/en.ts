@@ -42,6 +42,10 @@ export const EN: Record<string, string> = {
   '更多': 'More',
   '新建': 'New',
   '导出': 'Export',
+  '导出当前文档': 'Export current document',
+  '导出全部…': 'Export all…',
+  '导入…': 'Import…',
+  '检查更新…': 'Check for updates…',
   '恢复': 'Restore',
   '恢复失败': 'Failed to restore',
   '已恢复': 'Restored',
@@ -205,6 +209,34 @@ export const EN: Record<string, string> = {
   '将文档「{name}」移入回收站？\n\n文档数据会保留，可从回收站恢复。':
     'Move "{name}" to Trash?\n\nThe data will be kept and can be restored from Trash.',
 
+  // ── 归档（v2.2）──
+  '归档': 'Archive',
+  '归档箱': 'Archive',
+  '归档箱（Ctrl/⌘+5）': 'Archive (Ctrl/⌘+5)',
+  '已归档': 'Archived',
+  '该文档已归档，仍可编辑；点击查看归档':
+    'This document is archived and still editable. Click to view Archive.',
+  '已归档「{name}」': 'Archived "{name}"',
+  '已归档「{name}」，仍可继续编辑': 'Archived "{name}". You can keep editing.',
+  '归档失败': 'Failed to archive',
+  '已打开归档文档「{name}」，仍处于归档状态':
+    'Opened archived document "{name}". It remains archived.',
+  '已恢复为正常文档': 'Restored to a normal document',
+  '已恢复目录「{name}」': 'Restored folder "{name}"',
+  '共 {n} 项 · 按归档时间倒序 · 可打开编辑，继续计入总览统计':
+    '{n} items · newest first · open to edit; still counted in Overview',
+  '归档于 {time}': 'Archived {time}',
+  '正在查看': 'Viewing',
+  '点击打开并编辑（仍保持归档状态）': 'Click to open and edit (stays archived)',
+  '还没有归档的内容': 'Nothing archived yet',
+  '在左侧边栏右键文档或目录，选择「归档」即可移入这里':
+    'Right-click a document or folder in the sidebar and choose "Archive" to move it here.',
+  '日期未知': 'Unknown date',
+  '今日': 'Today',
+  '昨日': 'Yesterday',
+  '{n} 项': '{n} items',
+  '恢复文档到侧栏': 'Restore document to sidebar',
+
   // ── 节点详情 ──
   '排队中（旧数据）': 'Queued (legacy data)',
   '执行中': 'Running',
@@ -306,12 +338,12 @@ export const EN: Record<string, string> = {
   '彻底删除': 'Delete permanently',
 
   // ── 总览 ──
-  '统计的是当前仍存在的叶子任务的完成时间。父节点是分类，不计入；删除任务、或把文档移入回收站，会让对应日期的数字减少。回收站里的文档从恢复那一刻起重新计入。按当前时区划分日期，更换时区后历史会重新归位。':
-    'Counts completion times of leaf tasks that still exist. Parent nodes are categories and never counted. Deleting tasks or moving documents to Trash reduces the numbers for those dates. Restored documents count again from the moment they are restored. Dates follow the current time zone and are re-bucketed if the time zone changes.',
+  '统计的是当前仍存在的叶子任务的完成时间。父节点是分类，不计入；归档的文档仍计入统计；删除任务、或把文档移入回收站，会让对应日期的数字减少。回收站里的文档从恢复那一刻起重新计入。按当前时区划分日期，更换时区后历史会重新归位。':
+    'Counts completion times of leaf tasks that still exist. Parent nodes are categories and never counted. Archived documents are still counted. Deleting tasks or moving documents to Trash reduces the numbers for those dates. Restored documents count again from the moment they are restored. Dates follow the current time zone and are re-bucketed if the time zone changes.',
   '「{name}」的叶子任务完成记录 · 不含回收站':
     'Leaf completion history for "{name}" · excluding Trash',
-  '全部文档的叶子任务完成记录 · 不含回收站':
-    'Leaf completion history for all documents · excluding Trash',
+  '全部文档（含已归档）的叶子任务完成记录 · 不含回收站':
+    'Leaf completion history for all documents (including archived) · excluding Trash',
   '统计范围': 'Scope',
   '时间范围': 'Time range',
   '近 12 个月': 'Last 12 months',

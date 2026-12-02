@@ -12,6 +12,7 @@ import { localizedError, t } from '../i18n';
 import { ipc } from '../ipc';
 import type {
   Affected,
+  ArchiveItem,
   ClipboardInfo,
   DocMeta,
   FolderMeta,
@@ -19,12 +20,13 @@ import type {
   TodoNode,
   TrashItem,
 } from '../ipc/types';
+import { isDocArchived } from '../lib/archive';
 import { useOverviewStore } from './overviewStore';
 
 /** 文档层：换个文档就变的视图（顶栏 tab 组）。 */
 export const DOC_VIEWS = ['tree', 'flat', 'stats'] as const;
-/** 全局层：跨全部文档的视图（侧栏导航区）。 */
-export const GLOBAL_VIEWS = ['overview', 'trash', 'settings'] as const;
+/** 全局层：跨全部文档的视图（侧栏导航区 / 底部工具区）。 */
+export const GLOBAL_VIEWS = ['overview', 'archive', 'trash', 'settings'] as const;
 
 export type DocView = (typeof DOC_VIEWS)[number];
 export type GlobalView = (typeof GLOBAL_VIEWS)[number];
@@ -181,6 +183,11 @@ interface TodoState {
   // ── 回收站（v0.4：回收文档）──
   trash: TrashItem[];
 
+  // ── 归档（v2.2：只改元数据，不影响编辑与统计）──
+  archive: ArchiveItem[];
+  archiveLoaded: boolean;
+  archiveError: string | null;
+
   // ── 视图状态 ──
   viewMode: ViewMode;
   /** 上次使用的文档层视图：从总览 / 回收站回到文档时恢复（docs/10 §3.6）。 */
@@ -241,6 +248,13 @@ interface TodoState {
   restoreTrash: (id: string) => Promise<void>;
   purgeTrash: (id: string) => Promise<void>;
   emptyTrash: () => Promise<void>;
+  // 归档
+  loadArchive: () => Promise<void>;
+  archiveDocument: (id: string) => Promise<void>;
+  archiveFolder: (id: string) => Promise<void>;
+  restoreArchive: (id: string) => Promise<void>;
+  /** 从归档页打开文档；归档状态保持不变。 */
+  openArchivedDocument: (id: string) => Promise<void>;
   // 视图
   select: (id: string | null) => void;
   /** 多选增量同步（Mind Elixir 的 selectNodes 事件只上报新增节点）。 */
@@ -296,6 +310,10 @@ export const useTodoStore = create<TodoState>((set, get) => ({
   currentDocId: null,
 
   trash: [],
+
+  archive: [],
+  archiveLoaded: false,
+  archiveError: null,
 
   ...BOOT_VIEW,
   theme: BOOT_THEME,
@@ -781,6 +799,84 @@ export const useTodoStore = create<TodoState>((set, get) => ({
       console.error('emptyTrash failed:', e);
       get().showToast(errMsg(e, t('清空失败')));
     }
+  },
+
+  // ── 归档（v2.2：只改元数据，不移动文件、不切换当前文档）──
+  async loadArchive() {
+    try {
+      const list = await ipc.listArchive();
+      set({ archive: list, archiveLoaded: true, archiveError: null });
+    } catch (e) {
+      console.error('loadArchive failed:', e);
+      set({ archiveLoaded: true, archiveError: errMsg(e, t('数据读取失败')) });
+    }
+  },
+
+  async archiveDocument(id) {
+    const name = get().documents.find(d => d.id === id)?.name ?? '';
+    try {
+      const idx = await ipc.archiveDocument(id);
+      const keepEditing = get().currentDocId === id;
+      set({ documents: idx.documents, folders: idx.folders ?? [] });
+      await get().loadArchive();
+      get().showToast(
+        keepEditing
+          ? t('已归档「{name}」，仍可继续编辑', { name })
+          : t('已归档「{name}」', { name }),
+      );
+    } catch (e) {
+      console.error('archiveDocument failed:', e);
+      get().showToast(errMsg(e, t('归档失败')));
+    }
+  },
+
+  async archiveFolder(id) {
+    const name = get().folders.find(f => f.id === id)?.name ?? '';
+    try {
+      const idx = await ipc.archiveFolder(id);
+      const current = get().documents.find(d => d.id === get().currentDocId);
+      // 当前文档在目录子树内时会保持打开，只是进入归档状态。
+      const keepEditing = current ? isDocArchived(current, idx.folders ?? []) : false;
+      set({ documents: idx.documents, folders: idx.folders ?? [] });
+      await get().loadArchive();
+      get().showToast(
+        keepEditing
+          ? t('已归档「{name}」，仍可继续编辑', { name })
+          : t('已归档「{name}」', { name }),
+      );
+    } catch (e) {
+      console.error('archiveFolder failed:', e);
+      get().showToast(errMsg(e, t('归档失败')));
+    }
+  },
+
+  async restoreArchive(id) {
+    const item = get().archive.find(a => a.id === id);
+    try {
+      const idx = await ipc.restoreArchive(id);
+      set({ documents: idx.documents, folders: idx.folders ?? [] });
+      await get().loadArchive();
+      get().showToast(
+        item?.kind === 'folder'
+          ? t('已恢复目录「{name}」', { name: item.name })
+          : t('已恢复为正常文档'),
+      );
+    } catch (e) {
+      console.error('restoreArchive failed:', e);
+      get().showToast(errMsg(e, t('恢复失败')));
+    }
+  },
+
+  async openArchivedDocument(id) {
+    const doc = get().documents.find(d => d.id === id);
+    if (get().currentDocId === id) {
+      get().setViewMode(get().lastDocView);
+    } else {
+      await get().switchDocument(id);
+      // 切换失败时 switchDocument 已 toast，这里不再重复提示。
+      if (get().currentDocId !== id) return;
+    }
+    get().showToast(t('已打开归档文档「{name}」，仍处于归档状态', { name: doc?.name ?? '' }));
   },
 
   // ── 视图 ──

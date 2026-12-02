@@ -110,9 +110,12 @@ fn install_menu(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
-/// 前端启动 / 切换语言时同步原生菜单文案（重建整个菜单，事件监听不受影响）。
+/// 前端启动 / 切换语言时同步原生菜单文案（仅 macOS 有窗口外菜单栏）。
 #[tauri::command]
 fn set_menu_language(app: tauri::AppHandle, lang: String) -> Result<(), crate::error::AppError> {
+    if !cfg!(target_os = "macos") {
+        return Ok(());
+    }
     let menu = create_menu(&app, &lang)
         .map_err(|e| crate::error::AppError::Io(std::io::Error::other(e)))?;
     app.set_menu(menu)
@@ -169,8 +172,12 @@ pub fn run() {
             }
             win.build()?;
 
-            // 菜单初始化失败不应阻止应用启动（只是没有全局导出/导入入口）
-            if let Err(err) = install_menu(app) {
+            // Windows / Linux 不再安装窗口内原生菜单栏：它会与自绘顶栏争夺空间，
+            // 全局导出 / 导入 / 检查更新改由应用内「更多」菜单承接。
+            // macOS 保留系统顶部菜单栏（应用菜单 / 编辑 / 窗口 / 帮助）。
+            if cfg!(target_os = "macos")
+                && let Err(err) = install_menu(app)
+            {
                 eprintln!("初始化系统菜单失败: {err}");
             }
             let data_dir = app.path().app_data_dir()?;
@@ -261,6 +268,10 @@ pub fn run() {
             commands::restore_trash,
             commands::purge_trash,
             commands::empty_trash,
+            commands::archive_document,
+            commands::archive_folder,
+            commands::list_archive,
+            commands::restore_archive,
             commands::list_documents,
             commands::create_document,
             commands::rename_document,

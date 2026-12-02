@@ -144,9 +144,15 @@
 - 视觉：同级目录与文档的图标垂直对齐（目录的箭头占一列固定宽度，文档用同宽占位补上）。
 - 展开 / 折叠按目录记忆（`tree-todo.sidebarCollapsed`），新建子项时自动展开父目录。
 - 右键菜单：
-  - 目录：新建文档 / 新建子目录 / 导出 / 导入到此目录 / 移动到… / 重命名 / 删除目录；
-  - 文档：导出 / 移动到… / 重命名 / 删除文档；
+  - 目录：新建文档 / 新建子目录 / 导出 / 导入到此目录 / 移动到… / 重命名 / 归档 / 删除目录；
+  - 文档：导出 / 移动到… / 重命名 / 归档 / 删除文档；
   - 空白处：新建文档 / 新建目录（落在根层级）。
+- **归档（v2.2）**：
+  - 入口：侧栏底部工具区三格「归档 / 回收站 / 设置」；右键菜单统一叫「归档」，按选中对象分派到文档或目录。
+  - 语义：归档只是「暂时不关注」，只写 `archivedAt`；文件不移动、文档仍可打开编辑、总览统计仍计入。只有回收站才是删除。
+  - 目录归档：整棵子树从侧栏隐藏，并收编子树内已有的独立归档标记，归档页只出现一个目录条目。
+  - 归档页：底部工具区进入，按归档时间倒序 + 本地日期分组（今日 / 昨日 / MM月DD日 / YYYY年M月D日）；文档点击直接打开编辑，目录可展开，点击「恢复」才回到侧栏。
+  - 统计：归档文档仍在 `index.documents` 中，归档 / 恢复不改变热力图数字；总览范围选择器保留归档项并加「已归档」标记。
 - 「移动到…」二级菜单列出所有目录 + 根目录；目录不能移进自己或自己的子孙（`CyclicMove`）。
 - 删除目录：**整个目录（含子目录与其中文档）作为一个条目进入回收站**，恢复时目录结构与文档归属原样还原；若会删空全部文档则拒绝。
 - **回收站自动清理（v0.6）**：设置页可配置保留天数（默认 30 天，0 = 不自动清理），启动与运行期间自动清理过期条目。
@@ -156,9 +162,9 @@
 
 | 入口 | 范围 | 说明 |
 |---|---|---|
-| 系统菜单栏「File → 导出全部…」 | 全部 | 根层级的所有目录与文档，打包成一个文件（macOS 在屏幕顶部菜单栏，Windows / Linux 在窗口菜单） |
-| 系统菜单栏「File → 导入…」 | — | 导入到根层级 |
-| 顶栏「更多 → 导出」 | 当前文档 | 仅导出正在编辑的文档 |
+| 顶栏「更多 → 导出全部…」（Windows / Linux；macOS 为系统菜单 File → 导出全部…） | 全部 | 根层级的所有目录与文档，打包成一个文件 |
+| 顶栏「更多 → 导入…」（Windows / Linux；macOS 为系统菜单 File → 导入…） | — | 导入到根层级 |
+| 顶栏「更多 → 导出当前文档」 | 当前文档 | 仅导出正在编辑的文档 |
 | 侧边栏右键（文档） | 该文档 | 导出 |
 | 侧边栏右键（目录） | 该目录 | 含子目录与其中所有文档；「导入到此目录」把文件还原到该目录下 |
 
@@ -168,7 +174,7 @@
 
 ## 8. IPC 数据流约定（决策 D6）
 
-- command 清单（v0.5）：`get_tree`、`create_node`、`update_content`、`update_note`、`toggle_status`、`delete_node`、`move_node`、`set_collapsed`、`expand_nodes`、`collapse_all`、`undo`、`redo`；文档 / 目录：`list_documents`、`create_document`、`rename_document`、`delete_document`、`create_folder`、`rename_folder`、`delete_folder`、`switch_document`、`get_current_document`；导入导出：`export_document`、`export_folder`、`export_all`、`import_bundle`。v0.6 起 `move_document` / `move_folder` 增加 `position` 参数用于侧边栏排序，并新增 `get_settings` / `set_trash_retention_days`。v2.1 起新增 `copy_nodes` / `cut_nodes` / `paste_nodes` / `clipboard_info`（节点复制剪切粘贴，见 §4）。v2.1.0 起新增总览查询：`get_overview`（聚合 + KPI + 连续天数）、`get_overview_day`（某日明细）、`get_overview_today`（侧栏徽标）、`rebuild_overview`（手动全量重建）；均由 `stats.rs` 提供，查询前会先做一次对账（读己之写）。
+- command 清单（v0.5）：`get_tree`、`create_node`、`update_content`、`update_note`、`toggle_status`、`delete_node`、`move_node`、`set_collapsed`、`expand_nodes`、`collapse_all`、`undo`、`redo`；文档 / 目录：`list_documents`、`create_document`、`rename_document`、`delete_document`、`create_folder`、`rename_folder`、`delete_folder`、`switch_document`、`get_current_document`；导入导出：`export_document`、`export_folder`、`export_all`、`import_bundle`。v0.6 起 `move_document` / `move_folder` 增加 `position` 参数用于侧边栏排序，并新增 `get_settings` / `set_trash_retention_days`。v2.1 起新增 `copy_nodes` / `cut_nodes` / `paste_nodes` / `clipboard_info`（节点复制剪切粘贴，见 §4）。v2.1.0 起新增总览查询：`get_overview`（聚合 + KPI + 连续天数）、`get_overview_day`（某日明细）、`get_overview_today`（侧栏徽标）、`rebuild_overview`（手动全量重建）；均由 `stats.rs` 提供，查询前会先做一次对账（读己之写）。v2.2 起新增 `archive_document` / `archive_folder` / `list_archive` / `restore_archive`（只写元数据标记，不移动文件、不影响统计）。
 - `create_node` 额外返回 `newId`（前端创建后立即选中并进入编辑态）。
 - **`copy_nodes`** 只读、返回剪贴板摘要（顶层数 / 总节点数 / 摘要文案 / 来源文档），不生成历史；**`cut_nodes`** 在同一事务内完成「抓取同一份快照 + 物理删除源子树」，返回剪贴板摘要 + 受影响快照，只记一条历史；**`paste_nodes`** 返回 `newIds` + 受影响快照，前端据此选中首个新节点并触发结构全量 refresh；**`clipboard_info`** 供启动时恢复「粘贴」入口的可用态。
 - 每个**变更类** command 返回**受影响子树的最新快照**（操作节点 + 级联子孙 + 被传播修改的祖先链），前端 store 合并后受控刷新。

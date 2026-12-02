@@ -258,8 +258,8 @@ stateDiagram-v2
 ```json
 {
   "schemaVersion": 3,
-  "documents": [{ "id": "…", "name": "我的任务", "folderId": null, "position": 2048, "createdAt": "…" }],
-  "folders":   [{ "id": "…", "name": "工作", "parentId": null, "position": 1024, "createdAt": "…" }],
+  "documents": [{ "id": "…", "name": "我的任务", "folderId": null, "position": 2048, "createdAt": "…", "archivedAt": "…" }],
+  "folders":   [{ "id": "…", "name": "工作", "parentId": null, "position": 1024, "createdAt": "…", "archivedAt": "…" }],
   "lastOpened": "…",
   "trash": [{ "id": "…", "name": "…", "createdAt": "…", "deletedAt": "…" }],
   "trashFolders": [{ "id": "…", "name": "工作", "deletedAt": "…", "folders": [], "documents": [] }],
@@ -269,6 +269,10 @@ stateDiagram-v2
 
 - 目录只存在于索引里（可任意嵌套），文档数据仍在 `docs/{id}.db`；
 - **侧边栏排序（v0.6）**：同级目录与文档共享 `position` 坐标（步长 1024），侧边栏按 `position` 升序渲染；拖拽排序通过 `move_document` / `move_folder` 传入相邻位置中点。新建或「移动到…」默认放到同级最上方（`min - 1024`）。索引 schema v2 → v3 迁移时，按旧展示顺序（同级目录在前、文档在后）一次性分配坐标。
+- **归档（v2.2）**：`archivedAt` 非空表示文档 / 目录已归档。归档只改这一个字段：文件不移动、文档库 schema 不变、节点仍可编辑、总览统计仍计入。`archivedAt` 是纯加法字段，索引 `schemaVersion` 保持 3，旧索引缺失时按 `None` 读取。
+- **归档与统计**：`stats.rs::sync_all` 以 `index.documents` 为统计集合，归档文档仍在其中，因此归档 / 恢复不改变热力图数字；只有回收站会把文档移出索引与统计。
+- **目录归档收编**：归档目录时写入根目录的 `archivedAt`，并清空子树内所有目录 / 文档的 `archivedAt`；因此归档条目之间不会嵌套，归档页的目录展开可覆盖整棵子树。
+- **归档恢复**：只清除 `archivedAt`。由「归档项不可能位于归档目录内」的不变量保证，清除后必定重新出现在侧栏。
 - **回收站自动清理（v0.6）**：`trashRetentionDays` 为保留天数（默认 30，0 = 不自动清理）。启动时与每小时的维护线程按 `deletedAt` 清理过期条目（文档文件一并物理删除），设置页可修改。
 - **删除目录 = 整个目录进回收站**：`trashFolders` 里保存该目录子树的全部 `FolderMeta` 与 `DocMeta`（含原始 id 与父子关系），文档文件移入 `trash/`；
 - **恢复目录**：按快照重建目录结构与文档归属，文件移回 `docs/`；若原父目录已不存在则回到根层级；

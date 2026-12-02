@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Archive,
   ChevronsDownUp,
   ChevronsUpDown,
   Download,
@@ -8,12 +9,17 @@ import {
   FileText,
   Keyboard,
   MoreHorizontal,
+  RefreshCw,
   Search,
+  Upload,
 } from 'lucide-react';
 
-import { DOC_VIEWS, useTodoStore } from '../stores/todoStore';
+import { ipc } from '../ipc';
+import { useTodoStore, DOC_VIEWS } from '../stores/todoStore';
+import { isDocArchived } from '../lib/archive';
 import { useT } from '../i18n';
 import { useRunStore } from '../stores/runStore';
+import { useUpdateStore } from '../stores/updateStore';
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
@@ -46,6 +52,7 @@ function shortcutGroups(t: (zh: string) => string) {
         { keys: [IS_MAC ? '⌘' : 'Ctrl', '2'], label: t('平铺视图') },
         { keys: [IS_MAC ? '⌘' : 'Ctrl', '3'], label: t('统计视图') },
         { keys: [IS_MAC ? '⌘' : 'Ctrl', '4'], label: t('总览') },
+        { keys: [IS_MAC ? '⌘' : 'Ctrl', '5'], label: t('归档箱') },
         { keys: [IS_MAC ? '⌘' : 'Ctrl', 'F'], label: t('搜索') },
         { keys: ['⇧', '1'], label: t('适应视图') },
         { keys: ['Space', t('拖拽')], label: t('平移画布') },
@@ -62,8 +69,14 @@ export function TopBar() {
   const viewMode = useTodoStore(s => s.viewMode);
   const setViewMode = useTodoStore(s => s.setViewMode);
   const documents = useTodoStore(s => s.documents);
+  const folders = useTodoStore(s => s.folders);
   const currentDocId = useTodoStore(s => s.currentDocId);
   const exportDocument = useTodoStore(s => s.exportDocument);
+  const exportAll = useTodoStore(s => s.exportAll);
+  const importBundle = useTodoStore(s => s.importBundle);
+  const checkUpdate = useUpdateStore(s => s.check);
+  const updatePhase = useUpdateStore(s => s.phase);
+  const [version, setVersion] = useState('');
   const collapseAll = useTodoStore(s => s.collapseAll);
   const setSearchOpen = useTodoStore(s => s.setSearchOpen);
   const hideDone = useTodoStore(s => s.hideDone);
@@ -96,6 +109,13 @@ export function TopBar() {
     if (helpTimer.current) clearTimeout(helpTimer.current);
   }, []);
 
+  useEffect(() => {
+    void ipc
+      .getAppVersion()
+      .then(v => setVersion(v))
+      .catch(() => {});
+  }, []);
+
   const openHelp = () => {
     if (helpTimer.current) clearTimeout(helpTimer.current);
     setHelpOpen(true);
@@ -106,15 +126,18 @@ export function TopBar() {
   };
 
   const currentDoc = documents.find(d => d.id === currentDocId) ?? null;
+  const currentDocArchived = currentDoc ? isDocArchived(currentDoc, folders) : false;
   const isDocView = (DOC_VIEWS as readonly string[]).includes(viewMode);
   const globalTitle =
     viewMode === 'overview'
       ? t('总览')
-      : viewMode === 'trash'
-        ? t('回收站')
-        : viewMode === 'settings'
-          ? t('设置')
-          : '';
+      : viewMode === 'archive'
+        ? t('归档箱')
+        : viewMode === 'trash'
+          ? t('回收站')
+          : viewMode === 'settings'
+            ? t('设置')
+            : '';
 
   const tab = (active: boolean) =>
     [
@@ -135,11 +158,22 @@ export function TopBar() {
           {/* 文档名 = 作用域提示：右边三个 tab 都属于这份文档，不是全局统计 */}
           {currentDoc && (
             <div
-              className="flex items-center gap-1.5 min-w-0 max-w-[160px] text-[13px] text-muted select-none"
+              className="flex items-center gap-1.5 min-w-0 max-w-[240px] text-[13px] text-muted select-none"
               title={currentDoc.name}
             >
               <FileText className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">{currentDoc.name}</span>
+              {currentDocArchived && (
+                <button
+                  type="button"
+                  onClick={() => setViewMode('archive')}
+                  title={t('该文档已归档，仍可编辑；点击查看归档')}
+                  className="shrink-0 inline-flex items-center gap-1 h-5 px-1.5 rounded-full bg-accent/12 text-accent text-[10.5px] transition-colors hover:bg-accent/20"
+                >
+                  <Archive className="w-3 h-3" />
+                  {t('已归档')}
+                </button>
+              )}
             </div>
           )}
           <nav className="flex items-center gap-0.5 p-0.5 rounded-lg bg-base border border-border">
@@ -213,7 +247,7 @@ export function TopBar() {
         </>
       )}
 
-      {/* 全局导出 / 导入在系统菜单栏的 File 菜单里（见 src-tauri/src/lib.rs） */}
+      {/* 全局操作：Windows / Linux 没有原生菜单栏，统一收在应用内「更多」菜单 */}
       <div className="relative" ref={moreRef}>
         <button
           className={iconBtn}
@@ -223,7 +257,7 @@ export function TopBar() {
           <MoreHorizontal className="w-4 h-4" />
         </button>
         {moreOpen && (
-          <div className="absolute right-0 top-9 z-40 w-52 rounded-lg border border-border bg-elevated shadow-xl py-1">
+          <div className="absolute right-0 top-9 z-40 w-56 rounded-lg border border-border bg-elevated shadow-xl py-1">
             <button
               onClick={() => {
                 setMoreOpen(false);
@@ -233,7 +267,46 @@ export function TopBar() {
               className={menuItem + ' disabled:opacity-40'}
             >
               <Download className="w-3.5 h-3.5 text-muted" />
-              {t('导出')}
+              {t('导出当前文档')}
+            </button>
+            <button
+              onClick={() => {
+                setMoreOpen(false);
+                void exportAll();
+              }}
+              className={menuItem}
+            >
+              <Download className="w-3.5 h-3.5 text-muted" />
+              {t('导出全部…')}
+            </button>
+            <button
+              onClick={() => {
+                setMoreOpen(false);
+                void importBundle(null);
+              }}
+              className={menuItem}
+            >
+              <Upload className="w-3.5 h-3.5 text-muted" />
+              {t('导入…')}
+            </button>
+            <div className="my-1 h-px bg-border/60" />
+            <button
+              onClick={() => {
+                setMoreOpen(false);
+                void checkUpdate({ manual: true });
+              }}
+              className={menuItem}
+            >
+              <RefreshCw
+                className={[
+                  'w-3.5 h-3.5 text-muted',
+                  updatePhase === 'checking' ? 'animate-spin' : '',
+                ].join(' ')}
+              />
+              {t('检查更新…')}
+              {version && (
+                <span className="ml-auto text-[10.5px] tabular-nums text-muted">v{version}</span>
+              )}
             </button>
           </div>
         )}

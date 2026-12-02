@@ -8,7 +8,7 @@ use chrono::Utc;
 
 use crate::db::Db;
 use crate::error::{AppError, AppResult};
-use crate::model::{DocIndex, DocMeta, FolderMeta, TrashDoc, TrashFolder, TrashItem};
+use crate::model::{ArchiveItem, DocIndex, DocMeta, FolderMeta, TrashDoc, TrashFolder, TrashItem};
 
 /// 文档索引结构版本（v3：侧边栏排序 + 回收站保留天数）。
 pub const INDEX_SCHEMA_VERSION: u32 = 3;
@@ -63,6 +63,52 @@ fn top_position(idx: &DocIndex, parent: Option<&str>) -> f64 {
 #[derive(Clone)]
 pub struct DocStore {
     data_dir: PathBuf,
+}
+
+/// 目录子树（含自身）里的目录 id 与文档 id；调用方保证目录存在。
+fn subtree_ids(idx: &DocIndex, id: &str) -> (Vec<String>, Vec<String>) {
+    let mut folder_ids = vec![id.to_string()];
+    let mut cursor = 0;
+    while cursor < folder_ids.len() {
+        let current = folder_ids[cursor].clone();
+        for f in &idx.folders {
+            if f.parent_id.as_deref() == Some(current.as_str()) && !folder_ids.contains(&f.id) {
+                folder_ids.push(f.id.clone());
+            }
+        }
+        cursor += 1;
+    }
+    let doc_ids = idx
+        .documents
+        .iter()
+        .filter(|d| {
+            d.folder_id
+                .as_deref()
+                .is_some_and(|f| folder_ids.iter().any(|x| x == f))
+        })
+        .map(|d| d.id.clone())
+        .collect();
+    (folder_ids, doc_ids)
+}
+
+/// 从父目录开始向上查找是否已有归档祖先（含父目录自身）。
+fn ancestor_folder_archived(idx: &DocIndex, parent_id: Option<&str>) -> bool {
+    let mut cursor = parent_id;
+    let mut guard = 0;
+    while let Some(cur) = cursor {
+        if guard > 64 {
+            return false;
+        }
+        guard += 1;
+        let Some(folder) = idx.folders.iter().find(|f| f.id == cur) else {
+            return false;
+        };
+        if folder.archived_at.is_some() {
+            return true;
+        }
+        cursor = folder.parent_id.as_deref();
+    }
+    false
 }
 
 impl DocStore {
@@ -233,6 +279,7 @@ impl DocStore {
                 created_at: Utc::now().to_rfc3339(),
                 position: 1024.0,
                 workspace: None,
+                archived_at: None,
             }],
             folders: Vec::new(),
             last_opened: Some(id),
@@ -264,6 +311,7 @@ impl DocStore {
             created_at: Utc::now().to_rfc3339(),
             position,
             workspace: None,
+            archived_at: None,
         };
         idx.documents.push(meta.clone());
         self.save_index(&idx)?;
@@ -285,6 +333,7 @@ impl DocStore {
             parent_id,
             created_at: Utc::now().to_rfc3339(),
             position,
+            archived_at: None,
         };
         idx.folders.push(meta.clone());
         self.save_index(&idx)?;
@@ -310,28 +359,7 @@ impl DocStore {
         if !idx.folders.iter().any(|f| f.id == id) {
             return Err(AppError::NodeNotFound(format!("目录 {id}")));
         }
-        let mut folder_ids = vec![id.to_string()];
-        let mut cursor = 0;
-        while cursor < folder_ids.len() {
-            let current = folder_ids[cursor].clone();
-            for f in &idx.folders {
-                if f.parent_id.as_deref() == Some(current.as_str()) && !folder_ids.contains(&f.id) {
-                    folder_ids.push(f.id.clone());
-                }
-            }
-            cursor += 1;
-        }
-        let doc_ids = idx
-            .documents
-            .iter()
-            .filter(|d| {
-                d.folder_id
-                    .as_deref()
-                    .is_some_and(|f| folder_ids.iter().any(|x| x == f))
-            })
-            .map(|d| d.id.clone())
-            .collect();
-        Ok((folder_ids, doc_ids))
+        Ok(subtree_ids(&idx, id))
     }
 
     /// 把文档移动到目录并指定同级位置（`folder_id` = None 表示根层级；
@@ -452,6 +480,144 @@ impl DocStore {
         }
         self.save_index(&idx)?;
         Ok(idx)
+    }
+
+    /// 归档文档：只写 `archivedAt`，不移动文件、不切换当前文档、不影响统计。
+    pub fn archive_document(&self, id: &str) -> AppResult<DocIndex> {
+        let mut idx = self.load_index()?;
+        let (folder_id, already) = idx
+            .documents
+            .iter()
+            .find(|d| d.id == id)
+            .map(|d| (d.folder_id.clone(), d.archived_at.is_some()))
+            .ok_or_else(|| AppError::NodeNotFound(format!("文档 {id}")))?;
+        // 已归档，或已随祖先目录归档：幂等返回，不刷新时间。
+        if already || ancestor_folder_archived(&idx, folder_id.as_deref()) {
+            return Ok(idx);
+        }
+        if let Some(doc) = idx.documents.iter_mut().find(|d| d.id == id) {
+            doc.archived_at = Some(Utc::now().to_rfc3339());
+        }
+        self.save_index(&idx)?;
+        Ok(idx)
+    }
+
+    /// 归档目录：整棵子树隐藏为一个归档条目；子树内原有的独立归档标记被收编清除。
+    pub fn archive_folder(&self, id: &str) -> AppResult<DocIndex> {
+        let mut idx = self.load_index()?;
+        let (parent_id, already) = idx
+            .folders
+            .iter()
+            .find(|f| f.id == id)
+            .map(|f| (f.parent_id.clone(), f.archived_at.is_some()))
+            .ok_or_else(|| AppError::NodeNotFound(format!("目录 {id}")))?;
+        if already || ancestor_folder_archived(&idx, parent_id.as_deref()) {
+            return Ok(idx);
+        }
+        let (folder_ids, doc_ids) = subtree_ids(&idx, id);
+        let now = Utc::now().to_rfc3339();
+        for folder in &mut idx.folders {
+            if folder.id == id {
+                folder.archived_at = Some(now.clone());
+            } else if folder_ids.iter().any(|x| x == &folder.id) {
+                folder.archived_at = None;
+            }
+        }
+        for doc in &mut idx.documents {
+            if doc_ids.iter().any(|x| x == &doc.id) {
+                doc.archived_at = None;
+            }
+        }
+        self.save_index(&idx)?;
+        Ok(idx)
+    }
+
+    /// 归档页列表：文档与目录条目按归档时间倒序；目录条目携带整棵子树元数据。
+    pub fn archive_list(&self) -> AppResult<Vec<ArchiveItem>> {
+        let idx = self.load_index()?;
+        let mut items = Vec::new();
+        for folder in idx.folders.iter().filter(|f| f.archived_at.is_some()) {
+            let (folder_ids, doc_ids) = subtree_ids(&idx, &folder.id);
+            let folders = idx
+                .folders
+                .iter()
+                .filter(|f| folder_ids.iter().any(|x| x == &f.id))
+                .cloned()
+                .collect();
+            let documents = idx
+                .documents
+                .iter()
+                .filter(|d| doc_ids.iter().any(|x| x == &d.id))
+                .cloned()
+                .collect();
+            items.push(ArchiveItem {
+                id: folder.id.clone(),
+                kind: "folder".to_string(),
+                name: folder.name.clone(),
+                archived_at: folder.archived_at.clone().unwrap_or_default(),
+                document_count: doc_ids.len(),
+                folder_count: folder_ids.len().saturating_sub(1),
+                folders,
+                documents,
+            });
+        }
+        for doc in idx.documents.iter().filter(|d| d.archived_at.is_some()) {
+            items.push(ArchiveItem {
+                id: doc.id.clone(),
+                kind: "doc".to_string(),
+                name: doc.name.clone(),
+                archived_at: doc.archived_at.clone().unwrap_or_default(),
+                document_count: 1,
+                folder_count: 0,
+                folders: Vec::new(),
+                documents: Vec::new(),
+            });
+        }
+        items.sort_by(|a, b| b.archived_at.cmp(&a.archived_at));
+        Ok(items)
+    }
+
+    /// 从归档恢复：只清除标记。不变量保证归档项的父目录一定是活动状态。
+    pub fn restore_archive(&self, id: &str) -> AppResult<DocIndex> {
+        let mut idx = self.load_index()?;
+
+        if idx.folders.iter().any(|f| f.id == id) {
+            // 目录本身不是归档状态时幂等返回，避免误清子树内独立归档的子项。
+            let was_archived = idx
+                .folders
+                .iter()
+                .any(|f| f.id == id && f.archived_at.is_some());
+            if !was_archived {
+                return Ok(idx);
+            }
+            let (folder_ids, doc_ids) = subtree_ids(&idx, id);
+            for folder in &mut idx.folders {
+                if folder_ids.iter().any(|x| x == &folder.id) {
+                    folder.archived_at = None;
+                }
+            }
+            for doc in &mut idx.documents {
+                if doc_ids.iter().any(|x| x == &doc.id) {
+                    doc.archived_at = None;
+                }
+            }
+            self.save_index(&idx)?;
+            return Ok(idx);
+        }
+
+        if idx.documents.iter().any(|d| d.id == id) {
+            let changed = if let Some(doc) = idx.documents.iter_mut().find(|d| d.id == id) {
+                doc.archived_at.take().is_some()
+            } else {
+                false
+            };
+            if changed {
+                self.save_index(&idx)?;
+            }
+            return Ok(idx);
+        }
+
+        Err(AppError::NodeNotFound(format!("归档条目 {id}")))
     }
 
     pub fn rename(&self, id: &str, name: &str) -> AppResult<DocMeta> {
@@ -576,6 +742,7 @@ impl DocStore {
             created_at: doc.created_at,
             position,
             workspace: None,
+            archived_at: None,
         });
         if idx.last_opened.is_none() {
             idx.last_opened = Some(id.to_string());
@@ -886,6 +1053,7 @@ mod tests {
                     created_at: String::new(),
                     position: 0.0,
                     workspace: None,
+                    archived_at: None,
                 },
                 DocMeta {
                     id: "nested-doc".into(),
@@ -894,6 +1062,7 @@ mod tests {
                     created_at: String::new(),
                     position: 0.0,
                     workspace: None,
+                    archived_at: None,
                 },
             ],
             folders: vec![FolderMeta {
@@ -902,6 +1071,7 @@ mod tests {
                 parent_id: None,
                 created_at: String::new(),
                 position: 0.0,
+                archived_at: None,
             }],
             last_opened: Some("root-doc".into()),
             trash: Vec::new(),
@@ -1072,6 +1242,201 @@ mod tests {
         assert_eq!(idx.documents[0].id, root_doc.id);
         assert!(!store.trash_base(&doc.id).with_extension("db").exists());
 
+        cleanup(&dir);
+    }
+
+    #[test]
+    fn archive_document_marks_and_keeps_file() {
+        let (store, dir) = temp_store();
+        let first = store.ensure().unwrap().documents[0].clone();
+        let second = store.create("第二本", None).unwrap();
+
+        let idx = store.archive_document(&first.id).unwrap();
+        assert_eq!(idx.documents.len(), 2, "归档不删除索引条目");
+        assert!(
+            idx.documents
+                .iter()
+                .find(|d| d.id == first.id)
+                .unwrap()
+                .archived_at
+                .is_some()
+        );
+        assert!(
+            idx.documents
+                .iter()
+                .find(|d| d.id == second.id)
+                .unwrap()
+                .archived_at
+                .is_none()
+        );
+        assert!(store.db_path(&first.id).exists(), "归档不移动文档文件");
+
+        let items = store.archive_list().unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].kind, "doc");
+        assert_eq!(items[0].id, first.id);
+        assert_eq!(items[0].document_count, 1);
+        let archived_at = items[0].archived_at.clone();
+
+        // 幂等：重复归档不刷新时间。
+        let idx = store.archive_document(&first.id).unwrap();
+        assert_eq!(
+            idx.documents
+                .iter()
+                .find(|d| d.id == first.id)
+                .unwrap()
+                .archived_at
+                .clone()
+                .unwrap(),
+            archived_at
+        );
+
+        let idx = store.restore_archive(&first.id).unwrap();
+        assert!(
+            idx.documents
+                .iter()
+                .find(|d| d.id == first.id)
+                .unwrap()
+                .archived_at
+                .is_none()
+        );
+        assert!(store.archive_list().unwrap().is_empty());
+        cleanup(&dir);
+    }
+
+    #[test]
+    fn archive_folder_hides_subtree_and_absorbs_flags() {
+        let (store, dir) = temp_store();
+        let _root = store.ensure().unwrap().documents[0].clone();
+        let work = store.create_folder("工作", None).unwrap();
+        let q4 = store.create_folder("Q4", Some(work.id.clone())).unwrap();
+        let doc = store.create("周报", Some(q4.id.clone())).unwrap();
+
+        // 先单独归档子文档，再归档父目录：子项被收编。
+        store.archive_document(&doc.id).unwrap();
+        assert_eq!(store.archive_list().unwrap().len(), 1);
+
+        let idx = store.archive_folder(&work.id).unwrap();
+        assert!(
+            idx.folders
+                .iter()
+                .find(|f| f.id == work.id)
+                .unwrap()
+                .archived_at
+                .is_some()
+        );
+        assert!(
+            idx.folders
+                .iter()
+                .find(|f| f.id == q4.id)
+                .unwrap()
+                .archived_at
+                .is_none()
+        );
+        assert!(
+            idx.documents
+                .iter()
+                .find(|d| d.id == doc.id)
+                .unwrap()
+                .archived_at
+                .is_none()
+        );
+
+        let items = store.archive_list().unwrap();
+        assert_eq!(items.len(), 1, "子文档的独立条目应被目录收编");
+        assert_eq!(items[0].kind, "folder");
+        assert_eq!(items[0].document_count, 1);
+        assert_eq!(items[0].folder_count, 1);
+        assert_eq!(items[0].documents.len(), 1);
+        assert_eq!(items[0].folders.len(), 2);
+
+        // 已随目录归档：再归档子文档不产生第二条。
+        store.archive_document(&doc.id).unwrap();
+        assert_eq!(store.archive_list().unwrap().len(), 1);
+
+        let idx = store.restore_archive(&work.id).unwrap();
+        assert!(
+            idx.folders
+                .iter()
+                .find(|f| f.id == work.id)
+                .unwrap()
+                .archived_at
+                .is_none()
+        );
+        assert!(store.archive_list().unwrap().is_empty());
+        cleanup(&dir);
+    }
+
+    #[test]
+    fn restoring_active_folder_keeps_independent_archived_doc() {
+        let (store, dir) = temp_store();
+        let _root = store.ensure().unwrap().documents[0].clone();
+        let folder = store.create_folder("工作", None).unwrap();
+        let doc = store.create("周报", Some(folder.id.clone())).unwrap();
+        store.archive_document(&doc.id).unwrap();
+
+        // 恢复一个本来活动的目录不应误清子文档的独立归档标记。
+        let idx = store.restore_archive(&folder.id).unwrap();
+        assert!(
+            idx.documents
+                .iter()
+                .find(|d| d.id == doc.id)
+                .unwrap()
+                .archived_at
+                .is_some()
+        );
+        cleanup(&dir);
+    }
+
+    #[test]
+    fn legacy_index_without_archived_at_reads_as_active() {
+        let (store, dir) = temp_store();
+        fs::create_dir_all(store.docs_dir()).unwrap();
+        let raw = r#"{
+            "schemaVersion": 3,
+            "documents": [{
+                "id": "d",
+                "name": "旧文档",
+                "folderId": null,
+                "createdAt": "2026-01-01T00:00:00+00:00",
+                "position": 1024.0
+            }],
+            "folders": [],
+            "lastOpened": "d",
+            "trash": [],
+            "trashFolders": [],
+            "trashRetentionDays": 30
+        }"#;
+        fs::write(dir.join("documents.json"), raw).unwrap();
+        let idx = store.load_index().unwrap();
+        assert_eq!(idx.schema_version, 3);
+        assert!(idx.documents[0].archived_at.is_none());
+        cleanup(&dir);
+    }
+
+    #[test]
+    fn archive_list_sorts_newest_first() {
+        let (store, dir) = temp_store();
+        let first = store.ensure().unwrap().documents[0].clone();
+        let second = store.create("第二本", None).unwrap();
+        store.archive_document(&first.id).unwrap();
+        store.archive_document(&second.id).unwrap();
+
+        // 明确造出时间差，避免同一瞬间导致排序断言不稳定。
+        let mut idx = store.load_index().unwrap();
+        for doc in &mut idx.documents {
+            if doc.id == first.id {
+                doc.archived_at = Some("2026-01-01T00:00:00+00:00".into());
+            } else if doc.id == second.id {
+                doc.archived_at = Some("2026-01-02T00:00:00+00:00".into());
+            }
+        }
+        store.save_index(&idx).unwrap();
+
+        let items = store.archive_list().unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].id, second.id);
+        assert_eq!(items[1].id, first.id);
         cleanup(&dir);
     }
 }
