@@ -21,6 +21,9 @@ logs/
 .DS_Store
 Thumbs.db
 
+# 测试截图（UI 点击测试产物，不入库）
+.screenshots/
+
 # 编辑器
 .vscode/*
 !.vscode/extensions.json
