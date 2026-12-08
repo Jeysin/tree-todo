@@ -49,6 +49,7 @@ export function UpdateDialog() {
   const error = useUpdateStore(s => s.error);
   const install = useUpdateStore(s => s.install);
   const closeDialog = useUpdateStore(s => s.closeDialog);
+  const skipVersion = useUpdateStore(s => s.skipVersion);
 
   const runs = useRunStore(s => s.runs);
   const runningCount = runs.filter(r => r.status === 'running' || r.status === 'queued').length;
@@ -172,22 +173,33 @@ export function UpdateDialog() {
           {phase === 'error' && error && <p className="text-[12px] text-red-500">{error}</p>}
         </div>
 
-        <footer className="flex justify-end gap-2 border-t border-border px-4 py-3">
-          <button
-            onClick={closeDialog}
-            disabled={phase === 'installing'}
-            className="h-8 rounded-lg border border-border px-3 text-[13px] text-muted transition-colors hover:bg-base hover:text-primary disabled:opacity-40"
-          >
-            {t('稍后')}
-          </button>
-          <button
-            autoFocus
-            onClick={() => void install()}
-            disabled={busy || phase === 'checking'}
-            className="h-8 rounded-lg bg-accent px-4 text-[13px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
-          >
-            {primaryLabel}
-          </button>
+        <footer className="flex items-center gap-2 border-t border-border px-4 py-3">
+          {(phase === 'available' || phase === 'error') && (
+            <button
+              onClick={skipVersion}
+              title={t('该版本不再自动弹窗提醒；发布更新版本时会再次提示')}
+              className="text-[12px] text-muted transition-colors hover:text-primary"
+            >
+              {t('跳过此版本')}
+            </button>
+          )}
+          <div className="ml-auto flex items-center gap-2">
+            <button
+              onClick={closeDialog}
+              disabled={phase === 'installing'}
+              className="h-8 rounded-lg border border-border px-3 text-[13px] text-muted transition-colors hover:bg-base hover:text-primary disabled:opacity-40"
+            >
+              {t('稍后')}
+            </button>
+            <button
+              autoFocus
+              onClick={() => void install()}
+              disabled={busy || phase === 'checking'}
+              className="h-8 rounded-lg bg-accent px-4 text-[13px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+            >
+              {primaryLabel}
+            </button>
+          </div>
         </footer>
       </div>
     </div>

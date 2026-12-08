@@ -533,6 +533,11 @@ export const EN: Record<string, string> = {
   '安装中…': 'Installing…',
   '前往下载': 'Go to download',
   '立即更新': 'Update now',
+  '跳过此版本': 'Skip this version',
+  '该版本不再自动弹窗提醒；发布更新版本时会再次提示':
+    'This version will no longer be prompted automatically. The next version will prompt again.',
+  '已跳过 v{version}，该版本不再自动提醒':
+    'Skipped v{version}; you will not be reminded about this version automatically',
 
   // ── 执行徽标 ──
   '排队中': 'Queued',

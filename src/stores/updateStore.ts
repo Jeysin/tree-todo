@@ -35,6 +35,18 @@ export const IS_DOWNLOAD_ONLY = IS_MACOS || IS_LINUX;
 
 const DOWNLOAD_PAGE = 'https://github.com/Jeysin/tree-todo/releases/latest';
 
+/** 「跳过此版本」持久化 key：跨重启生效，只抑制自动弹窗。 */
+const SKIPPED_VERSION_KEY = 'tree-todo.update.skipped-version';
+
+function readSkippedVersion(): string | null {
+  try {
+    const v = localStorage.getItem(SKIPPED_VERSION_KEY);
+    return v?.trim() || null;
+  } catch {
+    return null;
+  }
+}
+
 interface UpdateState {
   phase: UpdatePhase;
   info: UpdateInfo | null;
@@ -43,12 +55,15 @@ interface UpdateState {
   dialogOpen: boolean;
   /** 本次会话已点过「稍后」；手动入口仍可重新打开。 */
   dismissed: boolean;
+  /** 用户已选择跳过的版本；只抑制自动弹窗，手动检查仍展示。 */
+  skippedVersion: string | null;
 
   check: (opts: { manual: boolean }) => Promise<void>;
   install: () => Promise<void>;
   openDownloadPage: () => Promise<void>;
   openDialog: () => void;
   closeDialog: () => void;
+  skipVersion: () => void;
 }
 
 const IDLE_PROGRESS: DownloadProgress = { downloaded: 0, total: null };
@@ -73,13 +88,15 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
   error: null,
   dialogOpen: false,
   dismissed: false,
+  skippedVersion: readSkippedVersion(),
 
   check: async ({ manual }) => {
     const { phase, info } = get();
 
-    // 已有更新：不重复联网，直接重开弹窗。
+    // 已有更新：不重复联网，直接重开弹窗（被跳过的版本只在手动检查时展示）。
     if (phase === 'available' && info) {
-      set({ dialogOpen: true, dismissed: false });
+      const skipped = !manual && info.version === get().skippedVersion;
+      set({ dialogOpen: !skipped, dismissed: skipped });
       return;
     }
     // 正在下载 / 安装：打开弹窗看进度，不打断。
@@ -108,8 +125,8 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
         set({
           phase: 'available',
           info: next,
-          dialogOpen: true,
-          dismissed: false,
+          dialogOpen: manual || next.version !== get().skippedVersion,
+          dismissed: !manual && next.version === get().skippedVersion,
           progress: IDLE_PROGRESS,
         });
       } catch (e) {
@@ -174,5 +191,19 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
   closeDialog: () => {
     if (get().phase === 'installing') return;
     set({ dialogOpen: false, dismissed: get().phase === 'available' });
+  },
+
+  skipVersion: () => {
+    const { phase, info } = get();
+    if (!info || (phase !== 'available' && phase !== 'error')) return;
+    try {
+      localStorage.setItem(SKIPPED_VERSION_KEY, info.version);
+    } catch {
+      // localStorage 不可用时只在本次会话内生效，不阻塞用户。
+    }
+    set({ skippedVersion: info.version, dialogOpen: false, dismissed: true });
+    useTodoStore
+      .getState()
+      .showToast(t('已跳过 v{version}，该版本不再自动提醒', { version: info.version }));
   },
 }));

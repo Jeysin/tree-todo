@@ -38,6 +38,7 @@
 | R4 | 版本号入口 | 自绘标题栏「帮助 → 关于 Tree Todo」显示当前版本号；「帮助 → 检查更新…」触发手动检查；有更新弹窗，无更新 toast「已是最新版本」 |
 | R5 | 菜单入口 | 自绘标题栏「帮助」菜单 / macOS 系统菜单中的「检查更新…」行为与 R4 完全一致（同一条代码路径） |
 | R6 | 无更新提示 | 两个手动入口均给出「已是最新版本」的明确反馈；自动检查保持静默 |
+| R7 | 跳过指定版本 | 弹窗提供「跳过此版本」；跳过后该版本的自动检查不再弹窗，重启后仍生效；发布更高版本时恢复提醒；手动检查仍可打开弹窗 |
 
 ---
 
@@ -255,12 +256,14 @@ interface UpdateState {
   error: string | null;
   dialogOpen: boolean;
   dismissed: boolean;            // 本次会话已忽略，自动检查不再弹
+  skippedVersion: string | null; // 「跳过此版本」，localStorage 持久化
   appVersion: string;            // 打开弹窗时展示「当前版本」
 
   check(opts: { manual: boolean }): Promise<void>;
   install(): Promise<void>;
   openDialog(): void;
   closeDialog(): void;
+  skipVersion(): void;
 }
 ```
 
@@ -284,6 +287,10 @@ idle ──check()──► checking ──null──► idle            （manu
 | 手动检查失败 | `phase='idle'` + toast「检查更新失败，请检查网络后重试」（不弹窗） |
 | 自动检查失败 | 完全静默（仅 console），不写 toast、不弹窗 |
 | 当前版本 ≥ 清单版本 | 视为无更新（插件默认不降级） |
+| 发现的是已跳过的版本 | 自动检查不弹窗、不 toast；手动检查仍打开弹窗 |
+| 发现比已跳过版本更高的版本 | 正常弹窗提醒（跳过只针对单个版本号） |
+
+「跳过此版本」写入 `localStorage['tree-todo.update.skipped-version']`，跨重启生效；只抑制自动弹窗，不改变「稍后」的本次会话语义。
 
 无更新提示复用现有 `useTodoStore.getState().showToast('已是最新版本')`，不新造 toast。
 
@@ -311,7 +318,7 @@ idle ──check()──► checking ──null──► idle            （manu
 - 颜色全部走 token（`bg-elevated` / `border-border` / `text-muted` / `text-accent`），不硬编码。
 - 版本介绍按纯文本渲染（`whitespace-pre-wrap`），`- ` 开头的行前面加圆点；**不引入 markdown 依赖**。
 - 按钮态：
-  - `available`：`稍后` + `立即更新`（主按钮 accent）
+  - `available`：`跳过此版本`（左侧弱化文字按钮，持久化跳过该版本）+ `稍后` + `立即更新`（主按钮 accent）
   - macOS / Linux：主按钮改为「前往下载」，点击打开 GitHub Releases 下载页，不做应用内安装
   - `downloading`：主按钮变「下载中…」禁用，显示进度条与百分比
   - `installing`：显示「正在安装，应用即将重启…」，禁用关闭
@@ -466,7 +473,7 @@ publish-manifest:
 | E8 | 用户当前正在编辑节点 | 自动弹窗延后，最多 1.5 分钟；手动入口立即响应 |
 | E9 | 本地开发版版本号高于线上 | 插件默认不降级，视为无更新 |
 | E10 | 数据安全 | 更新只替换程序，`app_data_dir`（文档 / 目录 / 回收站 / runs）完全不动；更新前若有 running 任务，弹窗内提示 |
-| E11 | 用户忽略更新 | 本次会话不再自动弹；下次启动再检查（不做「跳过此版本」，见 §12 D4） |
+| E11 | 用户忽略更新 | 点「稍后」：本次会话不再自动弹；点「跳过此版本」：该版本跨重启不再自动弹，发布更高版本时恢复提醒；手动检查始终可打开弹窗 |
 | E12 | macOS 打开浏览器失败 | 弹窗提示「无法打开浏览器，请手动访问 GitHub Releases」 |
 
 ---
@@ -525,6 +532,9 @@ publish-manifest:
 | U-15 | Linux（deb / rpm / AppImage）检查到更新 | Linux | 弹窗展示版本与介绍，主按钮为「前往下载」，打开 Releases 页面，不出现下载进度 |
 | U-16 | Linux 手动检查无更新 | Linux | toast「已是最新版本」 |
 | U-17 | Linux 有任务执行中检查到更新 | Linux | 不显示「更新会重启应用」提示（不执行应用内安装） |
+| U-18 | 弹窗点「跳过此版本」 | Win/mac | 弹窗关闭并 toast「已跳过 vX.Y.Z」；`localStorage['tree-todo.update.skipped-version']` 写入该版本 |
+| U-19 | 跳过版本后重启应用 | Win/mac | 自动检查不再弹窗、不 toast；「检查更新…」手动入口仍打开弹窗 |
+| U-20 | 跳过 vX.Y.Z 后发布更高版本 | Win/mac | 自动检查恢复弹窗，说明跳过只针对单个版本号 |
 
 ---
 
@@ -577,9 +587,15 @@ macOS 放应用名菜单「关于」之后；Windows / Linux 不安装窗口内�
 - 用户所在地区访问 GitHub 失败属于常态：自动检查只写 `console.warn`，**不弹窗、不 toast**；
 - 只有用户主动点版本号 / 菜单时才提示失败原因。
 
-### D4 本期不做「跳过此版本」
+### D4 已支持「跳过此版本」（v2.2 补充）
 
-只保留「稍后」（本次会话不再自动弹）。以后要加，在 store 里记 `skippedVersion` 即可。
+原方案只保留「稍后」（本次会话不再自动弹）。v2.2 起弹窗新增「跳过此版本」：
+
+- 点击后把版本号写入 `localStorage['tree-todo.update.skipped-version']`，跨重启生效；
+- 自动检查发现同一版本时不再弹窗、不 toast；
+- 发布更高版本时恢复提醒（跳过只针对单个版本号）；
+- 手动检查（菜单 / 关于弹窗）不受跳过影响，仍可打开弹窗查看或安装；
+- 不新增设置页入口：误跳过时用「检查更新…」手动打开即可。
 
 ### D5 已选 A：`release-notes/vX.Y.Z.md` 单一来源
 
@@ -612,6 +628,5 @@ macOS 放应用名菜单「关于」之后；Windows / Linux 不安装窗口内�
 - **增量 / 差分更新**：每次下载完整安装包（当前包体 < 20MB，成本可接受）。
 - **Beta / 灰度通道**：只跟 GitHub 最新正式版，pre-release 不推送。
 - **静默强制更新**：必须用户点「立即更新」，不后台偷偷装。
-- **跳过指定版本**：只保留「稍后」（见 D4）。
 - **Linux 应用内安装**：只提示新版本，安装统一跳下载页（见 D6）。
 - **降级 / 回滚**：默认拒绝低版本；坏版本靠发布更高版本修复。

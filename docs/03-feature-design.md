@@ -196,6 +196,7 @@
   2. 左上角版本号（蓝色下划线）点击检查；无更新 toast「已是最新版本」；
   3. 系统菜单「检查更新…」：macOS 在应用名菜单、Windows / Linux 在 Help 菜单首项；行为与入口 2 一致。
 - **弹窗**：展示「当前版本 → 最新版本」、版本介绍（`release-notes/vX.Y.Z.md`）、可选的下载进度；点「立即更新」后下载、安装，macOS 调 `relaunch()` 重启。
+- **跳过此版本**：弹窗提供「跳过此版本」，把版本号持久化到 `localStorage['tree-todo.update.skipped-version']`；该版本的自动检查不再弹窗（手动检查仍可打开），发布更高版本时恢复提醒。
 - **macOS / Linux 降级**：macOS 未做签名公证，Linux 的 `.deb` / `.rpm` 无法原地替换，均不执行应用内安装；弹窗主按钮改为「前往下载」，打开 GitHub Releases 页面。
 - **数据安全**：更新只替换程序，`app_data_dir` 下的文档、目录、回收站与执行记录不受影响；有任务正在执行时弹窗会提示「更新会重启应用」。
 - **发布约定**：tag 必须与 `tauri.conf.json` 的 `version` 一致；CI 生成并上传 `latest.json`，人工不改 Release 资产。
