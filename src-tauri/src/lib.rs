@@ -2,6 +2,7 @@ use std::sync::{Arc, Mutex};
 
 use tauri::menu::{IsMenuItem, Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
 use tauri::{Emitter, Manager};
+use tauri_plugin_window_state::StateFlags;
 
 mod agents;
 mod clipboard;
@@ -148,6 +149,15 @@ pub struct AppState {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        // 窗口状态（docs/04 §2）：记忆主窗口位置 / 尺寸 / 最大化状态，重启后恢复。
+        // 只保存这三项：可见性与窗口装饰由代码固定，全屏不是本应用功能。
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(
+                    StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED,
+                )
+                .build(),
+        )
         // 自动更新（docs/08）：检查 / 下载 / 验签 / 安装，以及安装后的重启。
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
@@ -161,7 +171,10 @@ pub fn run() {
             )
             .title("Tree Todo")
             .inner_size(1280.0, 800.0)
-            .min_inner_size(800.0, 600.0);
+            .min_inner_size(800.0, 600.0)
+            // 先隐藏创建：等 window-state 插件在窗口 ready 时恢复上次的位置与尺寸后再显示，
+            // 避免启动瞬间闪一下默认大小（首次启动没有存档时按默认尺寸显示）。
+            .visible(false);
             // Windows / Linux 使用前端自绘标题栏（品牌 + 菜单 + 窗口按钮），
             // 因此去掉原生标题栏；macOS 保留系统标题栏与屏幕顶部菜单。
             #[cfg(not(target_os = "macos"))]
@@ -176,7 +189,7 @@ pub fn run() {
                     "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port={port}"
                 ));
             }
-            win.build()?;
+            win.build()?.show()?;
 
             // Windows / Linux 不安装窗口内原生菜单栏：原生菜单无法与标题栏合并成一行，
             // 全局菜单由前端自绘标题栏承接；macOS 保留系统顶部菜单栏。

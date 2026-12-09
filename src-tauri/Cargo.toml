@@ -19,6 +19,8 @@ tauri-plugin-dialog = "2"
 tauri-plugin-updater = "2"
 # 更新安装后重启（macOS 需要显式 relaunch；Windows 由安装器接管）。
 tauri-plugin-process = "2"
+# 记忆主窗口位置 / 尺寸 / 最大化状态，重启后恢复（docs/04 §2）。
+tauri-plugin-window-state = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.34", features = ["bundled"] }
