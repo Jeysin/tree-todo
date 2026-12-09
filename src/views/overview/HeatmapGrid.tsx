@@ -29,12 +29,13 @@ const MONTH_LABEL_OVERFLOW = 24;
  * 给定容器宽度，选一组「格子边长 + 列间距」。
  * 53 列 + 52 个列间距 + 月份标签右溢必须压进一行，所以先保住格子边长，
  * 再依次收缩列间距（3 → 2 → 1px）；格子最小 6px，比这还窄才退回横向滚动。
+ * 上限 12px（docs/13）：宽屏 8/12 列下更充分地填满卡片。
  */
 function pickMetrics(width: number): { cell: number; gap: number } {
   const avail = width - LABEL_WIDTH - MONTH_LABEL_OVERFLOW - 2;
   for (const gap of [3, 2, 1]) {
     const fit = Math.floor((avail - 52 * gap) / 53);
-    if (fit >= 6) return { cell: Math.min(10, fit), gap };
+    if (fit >= 6) return { cell: Math.min(12, fit), gap };
   }
   return { cell: 6, gap: 1 };
 }
@@ -78,6 +79,8 @@ export function HeatmapGrid({ days, selectedDate, loading, onSelect }: Props) {
   const { cell, gap } = metrics;
 
   // 容器变宽变窄都重新选一档密度，保证整年默认一屏放下。
+  // 依赖 loading / days.length：初次进入时 wrapRef 被 loading 分支挡住，
+  // 数据到达后必须重新挂载 observer，否则会一直用初始的 10px 而在 2/3 栏里溢出。
   useEffect(() => {
     const el = wrapRef.current;
     if (!el) return;
@@ -88,7 +91,7 @@ export function HeatmapGrid({ days, selectedDate, loading, onSelect }: Props) {
     });
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [loading, days.length]);
 
   const { weeks, thresholds } = useMemo(() => {
     if (days.length === 0) {

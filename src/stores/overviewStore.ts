@@ -8,7 +8,12 @@ import { create } from 'zustand';
 
 import { localizedError, t } from '../i18n';
 import { ipc } from '../ipc';
-import type { DayDetailItem, OverviewResponse, OverviewScope } from '../ipc/types';
+import type {
+  DayDetailItem,
+  OverviewMetric,
+  OverviewResponse,
+  OverviewScope,
+} from '../ipc/types';
 import { availableYears, formatDay, rangeFor, type RangeMode } from '../lib/heatmap';
 
 interface OverviewState {
@@ -21,11 +26,14 @@ interface OverviewState {
   range: RangeMode;
   year: number;
   scope: OverviewScope;
+  /** 明细表口径（完成 / 创建）；柱状图口径独立存在 OverviewView。 */
+  metric: OverviewMetric;
   /** 今天的叶子完成数（侧栏徽标）。 */
   today: number;
 
   load: () => Promise<void>;
   selectDate: (date: string) => Promise<void>;
+  setMetric: (metric: OverviewMetric) => void;
   setRange: (range: RangeMode) => void;
   setYear: (year: number) => void;
   setScope: (scope: OverviewScope) => void;
@@ -51,6 +59,7 @@ export const useOverviewStore = create<OverviewState>((set, get) => ({
   range: 'last12m',
   year: availableYears()[0],
   scope: { kind: 'all' },
+  metric: 'done',
   today: 0,
 
   async load() {
@@ -81,9 +90,10 @@ export const useOverviewStore = create<OverviewState>((set, get) => ({
 
   async selectDate(date) {
     const token = ++detailSeq;
-    set({ selectedDate: date, detailLoading: true });
+    // 换日期 / 换口径时先清掉旧行，避免新请求返回前短暂显示上一日的数据。
+    set({ selectedDate: date, detailLoading: true, detail: [] });
     try {
-      const detail = await ipc.getOverviewDay(date, get().scope);
+      const detail = await ipc.getOverviewDay(date, get().scope, get().metric);
       if (token !== detailSeq) return;
       set({ detail, detailLoading: false });
     } catch (e) {
@@ -91,6 +101,13 @@ export const useOverviewStore = create<OverviewState>((set, get) => ({
       console.error('getOverviewDay failed:', e);
       set({ detail: [], detailLoading: false });
     }
+  },
+
+  setMetric(metric) {
+    if (get().metric === metric) return;
+    set({ metric });
+    const date = get().selectedDate;
+    if (date) void get().selectDate(date);
   },
 
   setRange(range) {

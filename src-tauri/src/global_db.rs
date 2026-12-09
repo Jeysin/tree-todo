@@ -13,7 +13,8 @@ use rusqlite::{params, Connection};
 use crate::error::{AppError, AppResult};
 
 /// 全局库 schema 版本（与文档库的 `CURRENT_SCHEMA` 完全独立）。
-pub const GLOBAL_SCHEMA: u32 = 1;
+/// v2：新增 `leaf_created_daily`（每日创建数）。
+pub const GLOBAL_SCHEMA: u32 = 2;
 
 /// 全局库入口。
 pub struct GlobalDb {
@@ -60,11 +61,20 @@ impl GlobalDb {
         if version > i64::from(GLOBAL_SCHEMA) {
             return Err(AppError::SchemaTooNew(version as u32));
         }
-        if version == 0 {
+        if version < i64::from(GLOBAL_SCHEMA) {
+            // 派生库升级不迁移旧聚合：直接清空，交给启动对账按新口径重建。
+            // 这样不会出现「完成有数、创建全 0」的半套数据。
+            conn.execute_batch(
+                "DELETE FROM leaf_done_daily;
+                 DELETE FROM leaf_created_daily;
+                 DELETE FROM doc_sync;",
+            )?;
             conn.execute(
                 "INSERT INTO schema_version (version) VALUES (?1)",
                 params![GLOBAL_SCHEMA],
             )?;
+        }
+        if version == 0 {
             let now = Utc::now().to_rfc3339();
             conn.execute(
                 "INSERT OR IGNORE INTO meta (key, value) VALUES ('schema_created_at', ?1)",
@@ -91,7 +101,7 @@ fn quarantine(path: &Path) {
     }
 }
 
-/// `GLOBAL_SCHEMA = 1`（docs/10 §4.4）。
+/// `GLOBAL_SCHEMA = 2`（docs/10 §4.4、docs/13 §5.1）。
 const DDL: &str = r#"
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
 
@@ -119,6 +129,16 @@ CREATE TABLE IF NOT EXISTS leaf_done_daily (
 ) WITHOUT ROWID;
 
 CREATE INDEX IF NOT EXISTS idx_leaf_daily_date ON leaf_done_daily(local_date);
+
+-- v2：文档 × 本地日期 → 当日创建的叶子数
+CREATE TABLE IF NOT EXISTS leaf_created_daily (
+    doc_id     TEXT NOT NULL,
+    local_date TEXT NOT NULL,
+    leaf_count INTEGER NOT NULL,
+    PRIMARY KEY (doc_id, local_date)
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS idx_leaf_created_daily_date ON leaf_created_daily(local_date);
 "#;
 
 /// 读 meta（缺失返回 None）。

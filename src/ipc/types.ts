@@ -258,19 +258,27 @@ export interface OverviewQuery {
   scope: OverviewScope;
 }
 
+/** 总览明细口径：完成 / 创建。 */
+export type OverviewMetric = 'done' | 'created';
+
 export interface DayCount {
   /** YYYY-MM-DD */
   date: string;
   leafDone: number;
+  /** 当天创建、且当前仍存在的叶子数。 */
+  leafCreated: number;
 }
 
 export interface OverviewResponse {
   /** 已补齐 0 值，按日期升序。 */
   days: DayCount[];
   totalLeafDone: number;
+  totalLeafCreated: number;
   activeDays: number;
   currentStreak: number;
   longestStreak: number;
+  /** 范围内完成总数 ÷ 自然日天数（含 0 完成日），保留 1 位小数。 */
+  avgDailyDone: number;
   todayLeafDone: number;
   syncedDocs: number;
   skippedDocs: number;
@@ -284,8 +292,11 @@ export interface DayDetailItem {
   docName: string;
   nodeId: string;
   content: string;
-  /** UTC RFC3339，前端本地化展示。 */
-  completedAt: string;
+  kind: OverviewMetric;
+  /** done 时为 completedAt，created 时为 createdAt（UTC RFC3339）。 */
+  time: string;
+  /** 创建口径下用于显示待办 / 已完成状态点。 */
+  status: NodeStatus;
 }
 
 export interface RebuildResult {

@@ -4,7 +4,7 @@ use tauri::State;
 
 use crate::error::AppResult;
 use crate::stats::{
-    DayDetailItem, OverviewQuery, OverviewResponse, OverviewScope, RebuildResult,
+    DayDetailItem, DayDetailKind, OverviewQuery, OverviewResponse, OverviewScope, RebuildResult,
 };
 use crate::AppState;
 
@@ -17,14 +17,15 @@ pub fn get_overview(
     state.stats.overview(&query)
 }
 
-/// 某一天的完成明细（只含当前仍存在的叶子）。
+/// 某一天的明细（完成 / 创建），只含当前仍存在的叶子。
 #[tauri::command]
 pub fn get_overview_day(
     state: State<'_, AppState>,
     date: String,
     scope: OverviewScope,
+    kind: Option<DayDetailKind>,
 ) -> AppResult<Vec<DayDetailItem>> {
-    state.stats.day_detail(&date, &scope)
+    state.stats.day_detail(&date, &scope, kind.unwrap_or_default())
 }
 
 /// 今天的叶子完成数（侧栏徽标）。

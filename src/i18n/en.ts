@@ -370,29 +370,59 @@ export const EN: Record<string, string> = {
   '彻底删除': 'Delete permanently',
 
   // ── 总览 ──
-  '统计的是当前仍存在的叶子任务的完成时间。父节点是分类，不计入；归档的文档仍计入统计；删除任务、或把文档移入回收站，会让对应日期的数字减少。回收站里的文档从恢复那一刻起重新计入。按当前时区划分日期，更换时区后历史会重新归位。':
-    'Counts completion times of leaf tasks that still exist. Parent nodes are categories and never counted. Archived documents are still counted. Deleting tasks or moving documents to Trash reduces the numbers for those dates. Restored documents count again from the moment they are restored. Dates follow the current time zone and are re-bucketed if the time zone changes.',
-  '「{name}」的叶子任务完成记录 · 不含回收站':
-    'Leaf completion history for "{name}" · excluding Trash',
-  '全部文档（含已归档）的叶子任务完成记录 · 不含回收站':
-    'Leaf completion history for all documents (including archived) · excluding Trash',
+  '总览同时统计完成与创建：都只数当前仍存在的叶子任务。父节点是分类，不计入；归档的文档仍计入统计；删除任务、或把文档移入回收站，会让对应日期的数字减少。回收站里的文档从恢复那一刻起重新计入。按当前时区划分日期，更换时区后历史会重新归位。':
+    'The Overview counts both completions and creations, and only leaf tasks that still exist. Parent nodes are categories and never counted. Archived documents are still counted. Deleting tasks or moving documents to Trash reduces the numbers for those dates. Restored documents count again from the moment they are restored. Dates follow the current time zone and are re-bucketed if the time zone changes.',
+  '「{name}」的叶子任务完成与创建记录 · 不含回收站':
+    'Leaf completion and creation history for "{name}" · excluding Trash',
+  '全部文档（含已归档）的叶子任务完成与创建记录 · 不含回收站':
+    'Leaf completion and creation history for all documents (including archived) · excluding Trash',
   '统计范围': 'Scope',
   '时间范围': 'Time range',
   '近 12 个月': 'Last 12 months',
   '{year} 年': '{year}',
   '范围内完成': 'Completed in range',
+  '范围内创建': 'Created in range',
   '活跃天数': 'Active days',
   '当前连续': 'Current streak',
   '最长连续': 'Longest streak',
+  '日均完成': 'Avg. completed/day',
   '天': 'days',
+  '个/天': '/day',
+  '范围内完成的叶子任务数': 'Leaf tasks completed in range',
+  '范围内创建、且当前仍存在的叶子任务数':
+    'Leaf tasks created in range and still existing',
+  '至少完成 1 个叶子任务的天数': 'Days with at least one leaf task completed',
+  '今天未完成不打断昨天延续的段':
+    "An empty today does not break yesterday's streak",
+  '所选范围内最长的连续完成段':
+    'Longest completion streak within the selected range',
+  '范围内完成总数 ÷ 已过自然日天数（含 0 完成日）':
+    'Total completions ÷ elapsed calendar days in range (including zero days)',
   '数据读取失败：{error}': 'Failed to load data: {error}',
   '正在同步历史数据…': 'Syncing history…',
   '完成记录': 'Completion history',
   '{n} 个任务': '{n} tasks',
   '完成第一个任务后，这里会亮起第一格。':
     'Complete your first task and the first cell will light up.',
-  '只看「当前仍存在」的叶子任务：父节点是分类，永不计数。文档进回收站后其完成记录一并移出，恢复后重新计入。':
-    'Only "currently existing" leaf tasks are counted; parent nodes are categories and never counted. Documents in Trash are excluded and counted again after restore.',
+  '只看「当前仍存在」的叶子任务：父节点是分类，永不计数。文档进回收站后其完成与创建记录一并移出，恢复后重新计入。':
+    'Only "currently existing" leaf tasks are counted; parent nodes are categories and never counted. Documents in Trash have both completion and creation records excluded, and counted again after restore.',
+
+  // ── 每日任务柱状图 ──
+  '每日任务量': 'Daily tasks',
+  '{metric} {n} 个': '{metric} {n}',
+  '柱状图口径': 'Chart metric',
+  '完成': 'completed',
+  '创建': 'created',
+  '每日{metric}柱状图，{start} 至 {end}，共 {total} 个':
+    'Daily {metric} bar chart, {start} to {end}, {total} total',
+  '完成 {n}': 'Completed {n}',
+  '创建 {n}': 'Created {n}',
+  '这段时间没有{metric}记录，切换到「{other}」看看':
+    'No {metric} records in this period. Try "{other}".',
+  '创建或完成第一个任务后，这里会出现每日柱状图':
+    'Create or complete your first task and the daily chart will appear here',
+  '柱高 = 当日{metric}的叶子任务数；没有记录的日期保留空槽位。':
+    'Bar height = leaf tasks {metric} that day; dates without records still keep an empty slot.',
 
   // ── 热力图 ──
   '正在读取完成记录…': 'Loading completion history…',
@@ -421,14 +451,22 @@ export const EN: Record<string, string> = {
   '12月': 'Dec',
 
   // ── 当日明细 ──
+  '当日明细': 'Day details',
+  '明细口径': 'Detail metric',
   '选择一天': 'Select a day',
-  '完成 {n} 个叶子任务': '{n} leaf tasks completed',
   '这天没有完成记录': 'No completions on this day',
+  '这天没有创建记录': 'No creations on this day',
   '勾选一个叶子任务，这里就会亮起来':
     'Check a leaf task and it will show up here',
+  '新建一个叶子任务，这里就会出现记录':
+    'Create a leaf task and it will show up here',
   '在「{name}」中定位': 'Locate in "{name}"',
   '只统计当前仍存在的叶子任务；删除任务或把文档移入回收站，对应数字会减少。':
     'Only existing leaf tasks are counted; deleting tasks or moving documents to Trash reduces the numbers.',
+  '时间': 'Time',
+  '任务': 'Task',
+  '所属文档': 'Document',
+  '待办': 'Pending',
 
   // ── 设置 ──
   '外观、Prompt 约束、MCP 集成与数据维护。':

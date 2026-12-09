@@ -19,6 +19,7 @@ import type {
   FolderMeta,
   ImportResult,
   McpConfig,
+  OverviewMetric,
   OverviewQuery,
   OverviewResponse,
   PasteResult,
@@ -188,9 +189,12 @@ export const ipc = {
   /** 聚合查询：天数补齐 0 值 + KPI + 连续天数。 */
   getOverview: (query: OverviewQuery): Promise<OverviewResponse> =>
     invoke('get_overview', { query }),
-  /** 某天的完成明细（只含当前仍存在的叶子）。 */
-  getOverviewDay: (date: string, scope: OverviewScope): Promise<DayDetailItem[]> =>
-    invoke('get_overview_day', { date, scope }),
+  /** 某天的明细（完成 / 创建，只含当前仍存在的叶子）。 */
+  getOverviewDay: (
+    date: string,
+    scope: OverviewScope,
+    kind: OverviewMetric,
+  ): Promise<DayDetailItem[]> => invoke('get_overview_day', { date, scope, kind }),
   /** 今天的叶子完成数（侧栏徽标）。 */
   getOverviewToday: (): Promise<number> => invoke('get_overview_today'),
   /** 手动全量重建统计（设置页 / 排查用）。 */
