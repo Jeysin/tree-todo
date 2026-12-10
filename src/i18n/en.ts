@@ -588,6 +588,88 @@ export const EN: Record<string, string> = {
   // ── 时间 ──
   '今天 {time}': 'Today {time}',
   '昨天 {time}': 'Yesterday {time}',
+
+  // ── WebDAV 数据备份与恢复（docs/14）──
+  '外观、语言、Prompt 约束、MCP 集成、数据备份与数据维护。':
+    'Appearance, language, Prompt constraints, MCP integration, backups, and data maintenance.',
+  '数据备份': 'Data backup',
+  '启用自动备份': 'Enable automatic backup',
+  'WebDAV 地址': 'WebDAV URL',
+  '用户名 / 密码': 'Username / password',
+  '用户名（可留空）': 'Username (optional)',
+  '已保存，留空不修改': 'Saved; leave blank to keep',
+  '密码': 'Password',
+  '备份目录': 'Backup folder',
+  '支持多级目录，如 tree-todo/backup；不存在时会自动逐级创建。':
+    'Nested folders are supported (e.g. tree-todo/backup); missing folders are created automatically.',
+  '备份间隔 / 保留': 'Interval / retention',
+  '分钟一次': 'minutes',
+  '自动备份保留': 'Keep',
+  '份': 'auto backups',
+  '备份内容': 'Backup contents',
+  '文档与目录（活动文档、目录结构、归档与排序）':
+    'Documents & folders (active docs, structure, archive and order)',
+  '回收站（已删除的文档）': 'Trash (deleted documents)',
+  '应用设置（Prompt 约束、回收站保留天数、MCP 开关）':
+    'App settings (Prompt constraints, trash retention, MCP switch)',
+  'MCP 凭据（token；恢复后会覆盖本机 Agent 凭据）':
+    'MCP credentials (token; restoring overwrites local agent credentials)',
+  '热力图等派生数据不参与备份，恢复后会自动重建。':
+    'Derived data such as the heatmap is not backed up and is rebuilt after restore.',
+  '当前使用 HTTP，备份数据将明文传输；建议改用 HTTPS。':
+    'HTTP is in use; backup data is transferred in plain text. HTTPS is recommended.',
+  '正在备份…': 'Backing up…',
+  '恢复包已就绪，重启后生效': 'Restore package ready; restart to apply',
+  '自动备份已开启': 'Automatic backup enabled',
+  '自动备份已关闭': 'Automatic backup disabled',
+  '最近备份：{time}': 'Last backup: {time}',
+  '下次约 {time}': 'Next around {time}',
+  '最近失败：{err}': 'Last error: {err}',
+  '保存配置': 'Save config',
+  '测试中…': 'Testing…',
+  '测试连接': 'Test connection',
+  '备份中…': 'Backing up…',
+  '立即备份': 'Back up now',
+  '从备份恢复…': 'Restore from backup…',
+  '备份间隔需在 1–1440 分钟之间': 'Interval must be between 1 and 1440 minutes',
+  '保留份数需在 1–200 之间': 'Retention must be between 1 and 200',
+  '至少选择一项备份内容': 'Select at least one item to back up',
+  '备份配置已保存': 'Backup settings saved',
+  '保存备份配置失败': 'Failed to save backup settings',
+  '读取备份配置失败': 'Failed to load backup settings',
+  '连接正常（{ms} ms），远程目录：{dir}': 'Connected ({ms} ms). Remote folder: {dir}',
+  '连接测试失败': 'Connection test failed',
+  '备份成功：{file}（{size}）': 'Backup complete: {file} ({size})',
+  '备份失败': 'Backup failed',
+  '请先填写 WebDAV 地址': 'Enter the WebDAV URL first',
+  '已从备份 {file} 恢复': 'Restored from {file}',
+  '恢复失败：{msg}': 'Restore failed: {msg}',
+  '从 WebDAV 恢复': 'Restore from WebDAV',
+  '恢复会覆盖本机所选数据项；未包含在备份中的项保持本机现状。换装前会自动保留本机安全快照。':
+    'Restoring overwrites the selected local data. Items not in the backup are left untouched. A local safety snapshot is created before applying.',
+  '远程备份': 'Remote backups',
+  '读取远程备份…': 'Loading remote backups…',
+  '读取远程备份列表失败': 'Failed to load remote backups',
+  '远程目录还没有备份': 'No backups in the remote folder yet',
+  '自动': 'Auto',
+  '手动': 'Manual',
+  '其他': 'Other',
+  '正在下载并校验备份包…完成后应用将自动重启':
+    'Downloading and verifying the backup… the app will restart when ready',
+  '恢复并重启': 'Restore and restart',
+  '确认覆盖本机数据？': 'Overwrite local data?',
+  '将使用 {file}（{time}）恢复。恢复范围以备份包内实际包含的数据项为准：':
+    'Restore from {file} ({time}). Only items actually included in the backup are replaced.',
+  '文档与目录、回收站、应用设置、MCP 凭据':
+    'Documents & folders, trash, app settings, MCP credentials',
+  '本机对应数据会被覆盖；换装前会自动保留一份本机安全快照。':
+    'The corresponding local data will be overwritten. A local safety snapshot is created before applying.',
+  '确认覆盖并重启': 'Overwrite and restart',
+  '恢复包已准备好（{items}），应用即将重启…':
+    'Restore package ready ({items}); the app will restart shortly…',
+  '文档与目录': 'Documents & folders',
+  '应用设置': 'App settings',
+  'MCP 凭据': 'MCP credentials',
 };
 
 /** Rust AppError.code → 英文兜底文案（message 为中文细节，英文界面不直接展示）。 */
@@ -602,4 +684,10 @@ export const ERROR_CODE_EN: Record<string, string> = {
   SchemaTooNew: 'This data was created by a newer version',
   Migration: 'Data migration failed',
   RunNotFound: 'Run not found',
+  BadRequest: 'Invalid request',
+  BackupConfig: 'Backup configuration error',
+  BackupNetwork: 'Backup network error',
+  BackupRemote: 'WebDAV request failed',
+  BackupFormat: 'Invalid backup package',
+  BackupBusy: 'A backup or restore is already running',
 };

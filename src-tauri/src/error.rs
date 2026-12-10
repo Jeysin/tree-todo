@@ -1,4 +1,4 @@
-use serde::{ser::SerializeStruct, Serialize};
+use serde::{Serialize, ser::SerializeStruct};
 
 /// 统一错误类型（docs/01 D6）：带错误码，便于前端做 i18n 与分支处理。
 #[derive(Debug, thiserror::Error)]
@@ -41,6 +41,22 @@ pub enum AppError {
 
     #[error("参数错误: {0}")]
     BadRequest(String),
+
+    /// WebDAV 备份（docs/14）。
+    #[error("备份配置错误: {0}")]
+    BackupConfig(String),
+
+    #[error("备份网络错误: {0}")]
+    BackupNetwork(String),
+
+    #[error("WebDAV 请求失败（HTTP {status}）: {message}")]
+    BackupRemote { status: u16, message: String },
+
+    #[error("备份格式错误: {0}")]
+    BackupFormat(String),
+
+    #[error("已有备份或恢复任务正在进行")]
+    BackupBusy,
 }
 
 impl Serialize for AppError {
@@ -60,6 +76,11 @@ impl Serialize for AppError {
             AppError::Migration(_) => "Migration",
             AppError::RunNotFound(_) => "RunNotFound",
             AppError::BadRequest(_) => "BadRequest",
+            AppError::BackupConfig(_) => "BackupConfig",
+            AppError::BackupNetwork(_) => "BackupNetwork",
+            AppError::BackupRemote { .. } => "BackupRemote",
+            AppError::BackupFormat(_) => "BackupFormat",
+            AppError::BackupBusy => "BackupBusy",
         };
         let mut s = serializer.serialize_struct("AppError", 2)?;
         s.serialize_field("code", code)?;

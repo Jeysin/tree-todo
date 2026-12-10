@@ -5,6 +5,7 @@ use tauri::{Emitter, Manager};
 use tauri_plugin_window_state::StateFlags;
 
 mod agents;
+mod backup;
 mod clipboard;
 mod commands;
 mod db;
@@ -17,6 +18,7 @@ mod runtime;
 mod stats;
 mod storage;
 
+use backup::BackupService;
 use db::Db;
 use history::History;
 use stats::StatsService;
@@ -34,10 +36,18 @@ const MENU_CHECK_UPDATE: &str = "check_update";
 fn create_menu(app: &tauri::AppHandle, lang: &str) -> tauri::Result<Menu<tauri::Wry>> {
     let en = lang == "en";
     let file_label = if en { "File" } else { "文件" };
-    let export_label = if en { "Export All…" } else { "导出全部…" };
+    let export_label = if en {
+        "Export All…"
+    } else {
+        "导出全部…"
+    };
     let import_label = if en { "Import…" } else { "导入…" };
     let help_label = if en { "Help" } else { "帮助" };
-    let check_update_label = if en { "Check for Updates…" } else { "检查更新…" };
+    let check_update_label = if en {
+        "Check for Updates…"
+    } else {
+        "检查更新…"
+    };
 
     let menu = Menu::default(app)?;
     let export = MenuItem::with_id(
@@ -78,8 +88,13 @@ fn create_menu(app: &tauri::AppHandle, lang: &str) -> tauri::Result<Menu<tauri::
     // 检查更新入口（docs/08 §5）：
     // - macOS：应用名菜单（第一项）里「关于」之后；
     // - Windows：原生菜单栏没有应用名菜单，放 Help 首项。
-    let check_update =
-        MenuItem::with_id(app, MENU_CHECK_UPDATE, check_update_label, true, None::<&str>)?;
+    let check_update = MenuItem::with_id(
+        app,
+        MENU_CHECK_UPDATE,
+        check_update_label,
+        true,
+        None::<&str>,
+    )?;
     // 用 cfg! 而不是 #[cfg]：让两个平台的分支都参与编译，交叉检查类型。
     if cfg!(target_os = "macos") {
         // 默认菜单的第一项就是应用名菜单（About / Services / Quit 所在）。
@@ -143,6 +158,8 @@ pub struct AppState {
     pub runtime: Arc<runtime::RuntimeState>,
     /// 全局统计（docs/10）：热力图数据，派生自各文档库，可随时重建。
     pub stats: Arc<StatsService>,
+    /// WebDAV 数据备份（docs/14）。
+    pub backup: Arc<BackupService>,
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -200,6 +217,14 @@ pub fn run() {
             }
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
+            // 恢复换装必须在任何文档连接 / 统计线程启动之前（docs/14 §5.6）。
+            if let Some(result) = backup::restore::apply_pending(&data_dir) {
+                eprintln!(
+                    "启动恢复换装：{} {}",
+                    if result.ok { "成功" } else { "失败" },
+                    result.message
+                );
+            }
             let docs = DocStore::new(data_dir.clone());
             let idx = docs.ensure()?;
             // 回收站自动清理（v0.6）：启动时按索引里的保留天数清理一次，之后每小时随
@@ -215,7 +240,7 @@ pub fn run() {
             let db_path = docs.db_path(&current_id);
             let db = Db::open(&db_path)?;
             db::exec::reconcile(&db.conn)?;
-            let runtime = runtime::start(app.handle().clone(), data_dir, idx.mcp_enabled)
+            let runtime = runtime::start(app.handle().clone(), data_dir.clone(), idx.mcp_enabled)
                 .map_err(|e| std::io::Error::other(e.to_string()))?;
 
             // 全局统计（docs/10）：派生数据，初始化失败不阻止应用启动，降级到内存库。
@@ -229,6 +254,9 @@ pub fn run() {
             };
             stats.set_current(&current_id);
 
+            // WebDAV 备份服务（docs/14）：只做配置 / 调度 / 手动入口。
+            let backup = BackupService::new(app.handle().clone(), docs.clone());
+
             app.manage(AppState {
                 current: Mutex::new(CurrentDoc {
                     id: current_id,
@@ -239,6 +267,7 @@ pub fn run() {
                 clipboard: Mutex::new(None),
                 runtime,
                 stats: Arc::clone(&stats),
+                backup: Arc::clone(&backup),
             });
 
             // 后台补齐其余文档的迁移（docs/06 §7.6），完成后再做统计全量对账。
@@ -257,6 +286,7 @@ pub fn run() {
                 stats2.mark_initial_sync_done();
             });
             stats.start();
+            backup.start();
 
             // 24h 过期收口线程（docs/06 v2 D32）：每小时扫一遍所有文档，
             // dispatched 超过 24h 的 run 收口为 cancelled·expired（无节点投影，无需通知）。
@@ -330,6 +360,14 @@ pub fn run() {
             commands::get_overview_day,
             commands::get_overview_today,
             commands::rebuild_overview,
+            commands::get_backup_config,
+            commands::save_backup_config,
+            commands::test_backup_connection,
+            commands::backup_now,
+            commands::get_backup_status,
+            commands::list_remote_backups,
+            commands::restore_backup,
+            commands::take_restore_result,
         ])
         .on_menu_event(|app, event| match event.id().as_ref() {
             MENU_EXPORT_ALL => {

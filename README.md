@@ -159,8 +159,9 @@ Follow system / Light / Dark — switch at any time.
 ### 12. Your data lives on your own disk
 
 - One SQLite file per document, **written transactionally on every action** — there is no "Save" button, just close the app
-- No account, no network, no telemetry; copy the data directory for a complete backup
+- No account, no telemetry, no network by default; the app only contacts the server you configure after you enable WebDAV backup
 - Export "current document / a folder / everything" into a single `.json` file; importing restores it wholesale (handy for switching machines or archiving)
+- Enable **WebDAV backup** in Settings: choose what to include (documents & folders / Trash / app settings / MCP credentials), with automatic backups every 30 minutes by default and 48 copies retained; restoring only runs after a manual click plus a second confirmation, with a local safety snapshot taken before applying (see `docs/14-webdav-backup-design.md`)
 
 ### 13. Auto-update: new versions find you
 

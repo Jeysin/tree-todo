@@ -69,11 +69,13 @@ tree-todo 的回答就是「树形待办」：
 | serde / serde_json | 序列化（IPC 与导入导出） |
 | uuid | 节点 ID 生成 |
 | tauri-plugin-updater / tauri-plugin-process | 自动更新：检查、下载、Ed25519 验签、安装与重启（`08-auto-update.md`） |
+| reqwest / zip / sha2 / quick-xml | WebDAV 备份与恢复：HTTP 客户端、zip 打包、SHA-256 校验、PROPFIND 解析（`14-webdav-backup-design.md`） |
 
 ### 3.4 数据存储
 
 - **本地 SQLite，一文档一库**（v0.3 起）：`app_data_dir/documents.json` 存文档 / 目录索引，`app_data_dir/docs/{doc_id}.db` 存每份文档的节点树，回收站文件在 `app_data_dir/trash/`。
 - **全局派生库**（v2.1.0 起）：`app_data_dir/global.db` 存跨文档数据的物化聚合（当前是日历热力图 `leaf_done_daily`）。硬规则：只放能从文档库重算出来的数据，删除后启动自动重建；文档库 schema 不因它改动。见 `10-calendar-heatmap-design.md` §4。
+- **WebDAV 备份（v2.3.0 起）**：`app_data_dir/backup.json` 存备份配置与状态；`restore/` 存下载校验后的暂存与待换装标记；`backups/pre-restore-*` 是恢复换装前的本机安全快照。`global.db`、`mcp.json`（除非勾选）与本机备份配置不进入备份包。见 `14-webdav-backup-design.md`。
 - 随用随存、零配置、易备份（复制 `app_data_dir` 即可）。
 - v0.1 无云同步；多设备同步是 v1.x+ 的远期课题（见 `05-roadmap.md`）。
 - 不采用 JSON 文件存储树：树可无限增长，JSON 全量读写无法支撑增量操作与万级节点性能（文档索引很小，仍用 JSON）。
@@ -138,6 +140,7 @@ tree-todo/
 │   │   ├── propagate.rs      # 状态传播引擎（领域核心）
 │   │   ├── global_db.rs      # 全局派生库（global.db，v2.1.0）
 │   │   ├── stats.rs          # 跨文档统计同步与查询（v2.1.0）
+│   │   ├── backup/           # WebDAV 备份与恢复（v2.3.0）
 │   │   └── error.rs          # 统一错误类型
 │   └── tauri.conf.json
 ├── docs/                     # 技术文档（本目录）

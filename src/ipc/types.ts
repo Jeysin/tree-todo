@@ -303,3 +303,88 @@ export interface RebuildResult {
   docs: number;
   ms: number;
 }
+
+// ── WebDAV 备份与恢复（docs/14）──
+
+/** 备份数据项：派生数据（global.db）不在可选项内。 */
+export interface BackupItems {
+  documents: boolean;
+  trash: boolean;
+  settings: boolean;
+  mcpCredentials: boolean;
+}
+
+export interface BackupConfigView {
+  enabled: boolean;
+  url: string;
+  username: string;
+  hasPassword: boolean;
+  remoteDir: string;
+  intervalMinutes: number;
+  retention: number;
+  items: BackupItems;
+  lastBackupAt: string | null;
+  lastBackupFile: string | null;
+  lastError: string | null;
+  lastFailureAt: string | null;
+  nextBackupAt: string | null;
+  running: boolean;
+  restorePending: boolean;
+}
+
+/** 保存配置草稿：password 缺省 = 保持已保存密码，空串 = 清除。 */
+export interface BackupConfigInput {
+  enabled: boolean;
+  url: string;
+  username: string;
+  password?: string;
+  remoteDir: string;
+  intervalMinutes: number;
+  retention: number;
+  items: BackupItems;
+}
+
+export interface BackupStatus {
+  running: boolean;
+  restorePending: boolean;
+  lastBackupAt: string | null;
+  lastBackupFile: string | null;
+  lastError: string | null;
+  lastFailureAt: string | null;
+  nextBackupAt: string | null;
+}
+
+export interface BackupTestResult {
+  latencyMs: number;
+  remoteDir: string;
+}
+
+export interface BackupRunResult {
+  fileName: string;
+  sizeBytes: number;
+  durationMs: number;
+  documentCount: number;
+  trashDocumentCount: number;
+}
+
+export interface RemoteBackup {
+  fileName: string;
+  sizeBytes: number;
+  modifiedAt: string | null;
+  /** auto | manual | other */
+  trigger: string;
+}
+
+export interface RestoreStageResult {
+  fileName: string;
+  createdAt: string;
+  items: BackupItems;
+}
+
+export interface RestoreResult {
+  ok: boolean;
+  fileName: string;
+  appliedAt: string;
+  message: string;
+}
+

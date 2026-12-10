@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  CloudUpload,
   FolderCog,
   Keyboard,
   Languages,
@@ -11,9 +12,11 @@ import {
   Trash2,
 } from 'lucide-react';
 
-import { localizedError, setLang, useLang, useT } from '../../i18n';
+import { RestoreBackupDialog } from '../../components/RestoreBackupDialog';
+import { locale, localizedError, setLang, useLang, useT } from '../../i18n';
 import { ipc } from '../../ipc';
-import type { McpConfig } from '../../ipc/types';
+import type { BackupConfigInput, BackupItems, McpConfig } from '../../ipc/types';
+import { useBackupStore } from '../../stores/backupStore';
 import { useTodoStore } from '../../stores/todoStore';
 import { useRunStore } from '../../stores/runStore';
 
@@ -33,6 +36,46 @@ const MCP_TARGETS = [
   { id: 'codex', label: 'Codex', agentName: 'Codex' },
   { id: 'generic', label: '通用 JSON', agentName: null },
 ] as const;
+
+/** 备份设置草稿（docs/14 §6.3）；数字字段保留字符串，失焦 / 保存时再校验。 */
+interface BackupDraft {
+  enabled: boolean;
+  url: string;
+  username: string;
+  password: string;
+  remoteDir: string;
+  intervalMinutes: string;
+  retention: string;
+  items: BackupItems;
+}
+
+const EMPTY_BACKUP_DRAFT: BackupDraft = {
+  enabled: false,
+  url: '',
+  username: '',
+  password: '',
+  remoteDir: 'tree-todo/backup',
+  intervalMinutes: '30',
+  retention: '48',
+  items: { documents: true, trash: true, settings: true, mcpCredentials: false },
+};
+
+function formatBackupTime(iso: string | null): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString(locale(), {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
 
 function mcpSnippet(config: McpConfig, agentName: string | null): string {
   const headers: Record<string, string> = {
@@ -75,6 +118,32 @@ export function SettingsView() {
   const [defaultConstraints, setDefaultConstraints] = useState('');
   const [savingConstraints, setSavingConstraints] = useState(false);
 
+  // ── WebDAV 备份（docs/14）──
+  const backupConfig = useBackupStore(s => s.config);
+  const backupStatus = useBackupStore(s => s.status);
+  const backupSaving = useBackupStore(s => s.saving);
+  const backupTesting = useBackupStore(s => s.testing);
+  const backupRunning = useBackupStore(s => s.backingUp);
+  const backupRestoring = useBackupStore(s => s.restoring);
+  const [backup, setBackup] = useState<BackupDraft>(EMPTY_BACKUP_DRAFT);
+  const [restoreOpen, setRestoreOpen] = useState(false);
+  const backupInitialized = useRef(false);
+
+  useEffect(() => {
+    if (!backupConfig || backupInitialized.current) return;
+    backupInitialized.current = true;
+    setBackup({
+      enabled: backupConfig.enabled,
+      url: backupConfig.url,
+      username: backupConfig.username,
+      password: '',
+      remoteDir: backupConfig.remoteDir,
+      intervalMinutes: String(backupConfig.intervalMinutes),
+      retention: String(backupConfig.retention),
+      items: { ...backupConfig.items },
+    });
+  }, [backupConfig]);
+
   const loadMcp = async () => {
     try {
       setMcp(await ipc.getMcpConfig());
@@ -99,6 +168,9 @@ export function SettingsView() {
   useEffect(() => {
     if (!mcp) void loadMcp();
     void loadSettings();
+    void useBackupStore.getState().load().catch(e => {
+      showToast(localizedError(e, t('读取备份配置失败')));
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -217,6 +289,111 @@ export function SettingsView() {
     }
   };
 
+  // ── WebDAV 备份操作 ──
+  const buildBackupInput = (override?: Partial<BackupConfigInput>): BackupConfigInput | null => {
+    const interval = Number(backup.intervalMinutes);
+    if (!Number.isFinite(interval) || interval < 1 || interval > 1440) {
+      showToast(t('备份间隔需在 1–1440 分钟之间'));
+      return null;
+    }
+    const retention = Number(backup.retention);
+    if (!Number.isFinite(retention) || retention < 1 || retention > 200) {
+      showToast(t('保留份数需在 1–200 之间'));
+      return null;
+    }
+    const items = override?.items ?? backup.items;
+    if (!(items.documents || items.trash || items.settings || items.mcpCredentials)) {
+      showToast(t('至少选择一项备份内容'));
+      return null;
+    }
+    const password = backup.password.trim();
+    return {
+      enabled: override?.enabled ?? backup.enabled,
+      url: override?.url ?? backup.url,
+      username: override?.username ?? backup.username,
+      password: password.length > 0 ? password : undefined,
+      remoteDir: override?.remoteDir ?? backup.remoteDir,
+      intervalMinutes: Math.round(interval),
+      retention: Math.round(retention),
+      items,
+    };
+  };
+
+  const syncDraft = (config: NonNullable<typeof backupConfig>) => {
+    setBackup({
+      enabled: config.enabled,
+      url: config.url,
+      username: config.username,
+      password: '',
+      remoteDir: config.remoteDir,
+      intervalMinutes: String(config.intervalMinutes),
+      retention: String(config.retention),
+      items: { ...config.items },
+    });
+  };
+
+  const saveBackupDraft = async (
+    override?: Partial<BackupConfigInput>,
+    silent = false,
+  ): Promise<boolean> => {
+    const input = buildBackupInput(override);
+    if (!input) return false;
+    try {
+      const view = await useBackupStore.getState().save(input);
+      syncDraft(view);
+      if (!silent) showToast(t('备份配置已保存'));
+      return true;
+    } catch (e) {
+      showToast(localizedError(e, t('保存备份配置失败')));
+      return false;
+    }
+  };
+
+  const toggleBackup = async (enabled: boolean) => {
+    if (backupSaving) return;
+    await saveBackupDraft({ enabled });
+  };
+
+  const testBackup = async () => {
+    const input = buildBackupInput();
+    if (!input) return;
+    try {
+      const result = await useBackupStore.getState().test(input);
+      showToast(
+        t('连接正常（{ms} ms），远程目录：{dir}', {
+          ms: result.latencyMs,
+          dir: result.remoteDir,
+        }),
+      );
+    } catch (e) {
+      showToast(localizedError(e, t('连接测试失败')));
+    }
+  };
+
+  const backupNow = async () => {
+    if (!(await saveBackupDraft(undefined, true))) return;
+    try {
+      const result = await useBackupStore.getState().backupNow();
+      showToast(
+        t('备份成功：{file}（{size}）', {
+          file: result.fileName,
+          size: formatBytes(result.sizeBytes),
+        }),
+      );
+    } catch (e) {
+      showToast(localizedError(e, t('备份失败')));
+    }
+  };
+
+  const openRestore = async () => {
+    if (!backup.url.trim()) {
+      showToast(t('请先填写 WebDAV 地址'));
+      return;
+    }
+    if (!(await saveBackupDraft(undefined, true))) return;
+    setRestoreOpen(true);
+  };
+
   const mcpStatus = (() => {
     if (!mcp) return { dot: 'bg-muted', text: t('加载中…') };
     if (!mcp.enabled) return { dot: 'bg-muted', text: t('服务已关闭') };
@@ -232,7 +409,7 @@ export function SettingsView() {
           <div>
             <h1 className="text-lg font-medium text-primary">{t('设置')}</h1>
             <p className="text-xs text-muted mt-1">
-              {t('外观、语言、Prompt 约束、MCP 集成与数据维护。')}
+              {t('外观、语言、Prompt 约束、MCP 集成、数据备份与数据维护。')}
             </p>
           </div>
           <button
@@ -444,6 +621,212 @@ export function SettingsView() {
         </section>
 
         <section>
+          <div className="flex items-center gap-2 mb-2">
+            <h2 className="text-[11px] font-medium text-muted uppercase tracking-wider flex items-center gap-1.5">
+              <CloudUpload className="w-3.5 h-3.5" /> {t('数据备份')}
+            </h2>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={backup.enabled}
+              aria-label={t('启用自动备份')}
+              disabled={backupSaving}
+              onClick={() => void toggleBackup(!backup.enabled)}
+              className={[
+                'ml-auto relative w-9 h-5 rounded-full transition-colors shrink-0 disabled:opacity-40',
+                backup.enabled ? 'bg-accent' : 'bg-border',
+              ].join(' ')}
+            >
+              <span
+                className={[
+                  'absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform',
+                  backup.enabled ? 'translate-x-4' : '',
+                ].join(' ')}
+              />
+            </button>
+          </div>
+          <div className="rounded-lg border border-border bg-surface px-3 py-3 space-y-3">
+            <div className="grid grid-cols-[92px_minmax(0,1fr)] items-center gap-2">
+              <label className="text-xs text-muted">{t('WebDAV 地址')}</label>
+              <input
+                value={backup.url}
+                onChange={e => setBackup(b => ({ ...b, url: e.target.value }))}
+                placeholder="https://dav.example.com/dav/"
+                spellCheck={false}
+                className="h-7 w-full px-2 rounded border border-border bg-base text-xs text-primary outline-none focus:border-accent"
+              />
+              <label className="text-xs text-muted">{t('用户名 / 密码')}</label>
+              <div className="flex gap-2">
+                <input
+                  value={backup.username}
+                  onChange={e => setBackup(b => ({ ...b, username: e.target.value }))}
+                  placeholder={t('用户名（可留空）')}
+                  spellCheck={false}
+                  className="h-7 w-1/2 px-2 rounded border border-border bg-base text-xs text-primary outline-none focus:border-accent"
+                />
+                <input
+                  type="password"
+                  value={backup.password}
+                  onChange={e => setBackup(b => ({ ...b, password: e.target.value }))}
+                  placeholder={
+                    backupConfig?.hasPassword ? t('已保存，留空不修改') : t('密码')
+                  }
+                  className="h-7 w-1/2 px-2 rounded border border-border bg-base text-xs text-primary outline-none focus:border-accent"
+                />
+              </div>
+              <label className="text-xs text-muted">{t('备份目录')}</label>
+              <div className="space-y-1">
+                <input
+                  value={backup.remoteDir}
+                  onChange={e => setBackup(b => ({ ...b, remoteDir: e.target.value }))}
+                  placeholder="tree-todo/backup"
+                  spellCheck={false}
+                  className="h-7 w-full px-2 rounded border border-border bg-base text-xs text-primary outline-none focus:border-accent"
+                />
+                <p className="text-[11px] text-muted/70 leading-4">
+                  {t('支持多级目录，如 tree-todo/backup；不存在时会自动逐级创建。')}
+                </p>
+              </div>
+              <label className="text-xs text-muted">{t('备份间隔 / 保留')}</label>
+              <div className="flex items-center gap-2 text-xs text-primary">
+                <input
+                  type="number"
+                  min={1}
+                  max={1440}
+                  value={backup.intervalMinutes}
+                  onChange={e => setBackup(b => ({ ...b, intervalMinutes: e.target.value }))}
+                  className="h-7 w-16 px-2 rounded border border-border bg-base text-xs text-primary outline-none focus:border-accent"
+                />
+                <span>{t('分钟一次')}</span>
+                <span className="ml-3 text-muted">{t('自动备份保留')}</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={200}
+                  value={backup.retention}
+                  onChange={e => setBackup(b => ({ ...b, retention: e.target.value }))}
+                  className="h-7 w-16 px-2 rounded border border-border bg-base text-xs text-primary outline-none focus:border-accent"
+                />
+                <span>{t('份')}</span>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-xs text-primary">{t('备份内容')}</div>
+              {(
+                [
+                  {
+                    key: 'documents' as const,
+                    label: t('文档与目录（活动文档、目录结构、归档与排序）'),
+                  },
+                  { key: 'trash' as const, label: t('回收站（已删除的文档）') },
+                  {
+                    key: 'settings' as const,
+                    label: t('应用设置（Prompt 约束、回收站保留天数、MCP 开关）'),
+                  },
+                  {
+                    key: 'mcpCredentials' as const,
+                    label: t('MCP 凭据（token；恢复后会覆盖本机 Agent 凭据）'),
+                  },
+                ]
+              ).map(item => (
+                <label key={item.key} className="flex items-start gap-2 text-xs text-muted">
+                  <input
+                    type="checkbox"
+                    checked={backup.items[item.key]}
+                    onChange={e =>
+                      setBackup(b => ({
+                        ...b,
+                        items: { ...b.items, [item.key]: e.target.checked },
+                      }))
+                    }
+                    className="mt-0.5"
+                  />
+                  <span className="leading-4">{item.label}</span>
+                </label>
+              ))}
+              <p className="text-[11px] text-muted/70 leading-4">
+                {t('热力图等派生数据不参与备份，恢复后会自动重建。')}
+              </p>
+            </div>
+
+            {backup.url.trim().toLowerCase().startsWith('http://') && (
+              <p className="rounded-md border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-[11px] leading-4 text-warning">
+                {t('当前使用 HTTP，备份数据将明文传输；建议改用 HTTPS。')}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
+              <span
+                className={[
+                  'w-1.5 h-1.5 rounded-full',
+                  backupStatus?.running
+                    ? 'bg-accent animate-pulse'
+                    : backupStatus?.lastError
+                      ? 'bg-red-500'
+                      : backup.enabled
+                        ? 'bg-success'
+                        : 'bg-muted',
+                ].join(' ')}
+              />
+              <span>
+                {backupStatus?.running
+                  ? t('正在备份…')
+                  : backupStatus?.restorePending
+                    ? t('恢复包已就绪，重启后生效')
+                    : backup.enabled
+                      ? t('自动备份已开启')
+                      : t('自动备份已关闭')}
+              </span>
+              <span>{t('最近备份：{time}', { time: formatBackupTime(backupStatus?.lastBackupAt ?? null) })}</span>
+              {backup.enabled && (
+                <span>
+                  {t('下次约 {time}', {
+                    time: formatBackupTime(backupStatus?.nextBackupAt ?? null),
+                  })}
+                </span>
+              )}
+            </div>
+            {backupStatus?.lastError && (
+              <p className="text-[11px] leading-4 text-red-500">
+                {t('最近失败：{err}', { err: backupStatus.lastError })}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={() => void saveBackupDraft()}
+                disabled={backupSaving}
+                className="h-7 px-2.5 rounded border border-border text-xs text-primary hover:bg-base disabled:opacity-40"
+              >
+                {backupSaving ? t('保存中…') : t('保存配置')}
+              </button>
+              <button
+                onClick={() => void testBackup()}
+                disabled={backupTesting || backupSaving}
+                className="h-7 px-2.5 rounded border border-border text-xs text-primary hover:bg-base disabled:opacity-40"
+              >
+                {backupTesting ? t('测试中…') : t('测试连接')}
+              </button>
+              <button
+                onClick={() => void backupNow()}
+                disabled={backupRunning || backupSaving}
+                className="h-7 px-2.5 rounded border border-border text-xs text-primary hover:bg-base disabled:opacity-40"
+              >
+                {backupRunning ? t('备份中…') : t('立即备份')}
+              </button>
+              <button
+                onClick={() => void openRestore()}
+                disabled={backupRunning || backupRestoring}
+                className="h-7 px-2.5 rounded border border-border text-xs text-muted hover:text-primary hover:border-accent/40 disabled:opacity-40"
+              >
+                {t('从备份恢复…')}
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <section>
           <h2 className="text-[11px] font-medium text-muted uppercase tracking-wider mb-2 flex items-center gap-1.5">
             <Trash2 className="w-3.5 h-3.5" /> {t('回收站')}
           </h2>
@@ -512,6 +895,7 @@ export function SettingsView() {
           </div>
         </section>
       </div>
+      <RestoreBackupDialog open={restoreOpen} onClose={() => setRestoreOpen(false)} />
     </div>
   );
 }

@@ -28,6 +28,7 @@
 | P2 | 隐藏已完成 | 树形视图按文档记忆的过滤开关 | v0.5 |
 | P2 | 节点复制 / 剪切 / 粘贴 | 文档内与跨文档；整棵子树连结构、备注、顺序与完成状态一起复制；剪切后立即从原位置删除；粘贴为选中节点的子节点 | v2.1 |
 | P1 | 全局总览 / 日历热力图 | 侧栏「总览」入口；53×7 年度网格反映每天完成的**叶子**数；跨全部活动文档聚合（回收站不计入）；KPI 6 个（范围完成 / 范围创建 / 活跃天数 / 当前连续 / 最长连续 / 日均完成）+ 每日创建/完成柱状图 + 当日明细表（自带完成/创建切换）下钻定位；统计范围用目录树式文档选择器（可搜索，见 `docs/10` §7.1.1、`docs/13`） | v2.1.0 / 下一 minor |
+| P1 | WebDAV 数据备份与恢复 | 设置页配置地址 / 账号 / 密码 / 多级备份目录；勾选备份项（文档与目录、回收站、应用设置、MCP 凭据）；默认 30 分钟自动备份、保留 48 份；手动备份；**仅手动 + 二次确认**的整包恢复（重启换装 + 本机安全快照） | v2.3.0 |
 | P2 | 启动恢复上次页面 | 关窗口前在总览 / 统计 / 回收站 / 某文档，重开即回到那一页；只恢复视图，不恢复滚动位置与选中日期 | v2.1.0 |
 | P2 | 记住窗口状态 | 关闭时记录主窗口位置 / 尺寸 / 最大化状态，重启原样恢复；首次启动为默认值，显示器变化时退回系统默认落点 | v2.1.0 |
 | P1 | 自动更新 | 启动自动检查；左上角版本号与系统菜单双入口；弹窗展示版本介绍并下载安装（macOS / Linux 跳下载页） | v2.0.0 |
@@ -178,7 +179,7 @@
 
 ## 8. IPC 数据流约定（决策 D6）
 
-- command 清单（v0.5）：`get_tree`、`create_node`、`update_content`、`update_note`、`toggle_status`、`delete_node`、`move_node`、`set_collapsed`、`expand_nodes`、`collapse_all`、`undo`、`redo`；文档 / 目录：`list_documents`、`create_document`、`rename_document`、`delete_document`、`create_folder`、`rename_folder`、`delete_folder`、`switch_document`、`get_current_document`；导入导出：`export_document`、`export_folder`、`export_all`、`import_bundle`。v0.6 起 `move_document` / `move_folder` 增加 `position` 参数用于侧边栏排序，并新增 `get_settings` / `set_trash_retention_days`。v2.1 起新增 `copy_nodes` / `cut_nodes` / `paste_nodes` / `clipboard_info`（节点复制剪切粘贴，见 §4）。v2.1.0 起新增总览查询：`get_overview`（聚合 + KPI + 连续天数）、`get_overview_day`（某日明细）、`get_overview_today`（侧栏徽标）、`rebuild_overview`（手动全量重建）；均由 `stats.rs` 提供，查询前会先做一次对账（读己之写）。v2.2 起新增 `archive_document` / `archive_folder` / `list_archive` / `restore_archive`（只写元数据标记，不移动文件、不影响统计）。
+- command 清单（v0.5）：`get_tree`、`create_node`、`update_content`、`update_note`、`toggle_status`、`delete_node`、`move_node`、`set_collapsed`、`expand_nodes`、`collapse_all`、`undo`、`redo`；文档 / 目录：`list_documents`、`create_document`、`rename_document`、`delete_document`、`create_folder`、`rename_folder`、`delete_folder`、`switch_document`、`get_current_document`；导入导出：`export_document`、`export_folder`、`export_all`、`import_bundle`。v0.6 起 `move_document` / `move_folder` 增加 `position` 参数用于侧边栏排序，并新增 `get_settings` / `set_trash_retention_days`。v2.1 起新增 `copy_nodes` / `cut_nodes` / `paste_nodes` / `clipboard_info`（节点复制剪切粘贴，见 §4）。v2.1.0 起新增总览查询：`get_overview`（聚合 + KPI + 连续天数）、`get_overview_day`（某日明细）、`get_overview_today`（侧栏徽标）、`rebuild_overview`（手动全量重建）；均由 `stats.rs` 提供，查询前会先做一次对账（读己之写）。v2.2 起新增 `archive_document` / `archive_folder` / `list_archive` / `restore_archive`（只写元数据标记，不移动文件、不影响统计）。v2.3 起新增备份命令：`get_backup_config`、`save_backup_config`、`test_backup_connection`、`backup_now`、`get_backup_status`、`list_remote_backups`、`restore_backup`、`take_restore_result`（见 `14-webdav-backup-design.md`）。
 - `create_node` 额外返回 `newId`（前端创建后立即选中并进入编辑态）。
 - **`copy_nodes`** 只读、返回剪贴板摘要（顶层数 / 总节点数 / 摘要文案 / 来源文档），不生成历史；**`cut_nodes`** 在同一事务内完成「抓取同一份快照 + 物理删除源子树」，返回剪贴板摘要 + 受影响快照，只记一条历史；**`paste_nodes`** 返回 `newIds` + 受影响快照，前端据此选中首个新节点并触发结构全量 refresh；**`clipboard_info`** 供启动时恢复「粘贴」入口的可用态。
 - 每个**变更类** command 返回**受影响子树的最新快照**（操作节点 + 级联子孙 + 被传播修改的祖先链），前端 store 合并后受控刷新。
@@ -201,3 +202,13 @@
 - **macOS / Linux 降级**：macOS 未做签名公证，Linux 的 `.deb` / `.rpm` 无法原地替换，均不执行应用内安装；弹窗主按钮改为「前往下载」，打开 GitHub Releases 页面。
 - **数据安全**：更新只替换程序，`app_data_dir` 下的文档、目录、回收站与执行记录不受影响；有任务正在执行时弹窗会提示「更新会重启应用」。
 - **发布约定**：tag 必须与 `tauri.conf.json` 的 `version` 一致；CI 生成并上传 `latest.json`，人工不改 Release 资产。
+
+## 10. WebDAV 数据备份与恢复（v2.3.0）
+
+> 完整方案见 `docs/14-webdav-backup-design.md`。实现为 Rust 后台服务，前端只走设置页与恢复弹窗。
+
+- **配置**：WebDAV 地址、用户名 / 密码、多级备份目录（如 `tree-todo/backup`，MKCOL 自动逐级创建）、备份间隔与自动包保留份数；配置存 `app_data_dir/backup.json`，密码只写不读。
+- **备份项**：文档与目录（默认勾选）、回收站（默认勾选）、应用设置（默认勾选）、MCP 凭据（默认不勾选）；派生数据 `global.db` 不提供选项，恢复后自动重建。至少勾选一项。
+- **自动备份**：默认 30 分钟一次（可配 1–1440），应用未运行不备份；启动后补一次到期备份。自动包 `auto-*.zip` 默认保留 48 份（可配 1–200），手动包 `manual-*.zip` 永不自动删除。
+- **包格式**：zip 内含 `manifest.json`（格式版本、数据项开关、每文件 SHA-256）+ `documents.json` + `docs/*.db` + `trash/*.db`（按勾选项）；SQLite 用 `VACUUM INTO` 生成一致快照。
+- **恢复**：**只有**用户点击「从备份恢复…」→ 选择备份 → 二次确认后才执行；下载校验后进入暂存区，重启时在启动最早期换装，换装前自动生成本机安全快照；未包含在包内的数据项保持本机现状。不做自动恢复、不做文档级合并。

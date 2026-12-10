@@ -72,6 +72,7 @@ docs/           # 技术文档
     论述见 `docs/03-feature-design.md` §3.4；技术口径见 `docs/10-calendar-heatmap-design.md` §2、§5。
 
 11. **全局统计库只放派生数据**（v2.2 起）：`app_data_dir/global.db` 是跨文档数据的唯一落点，只允许存「能从文档库重算出来」的物化聚合（热力图、未来的跨文档搜索索引等）。禁止把用户原始数据只写在这里；任何全局表都必须能从文档库重建，删掉 `global.db` 后下次启动自动重建。文档库 schema 不因全局数据而改动。规则见 `docs/10-calendar-heatmap-design.md` §4。
+12. **WebDAV 备份与恢复**（v2.3 起，`docs/14-webdav-backup-design.md`）：备份是**只读快照**，不得修改文档库；备份包只包含用户勾选的数据项，`global.db` 永不进入备份；**恢复只能由用户手动触发并二次确认**，启动路径只允许应用已存在的 `restore/pending.json`，禁止自动从远端拉取；恢复必须走「暂存 → 重启 → 启动最早期换装」，换装前生成本机安全快照，失败回滚。
 
 ## 代码规范
 

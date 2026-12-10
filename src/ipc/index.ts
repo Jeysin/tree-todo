@@ -9,6 +9,11 @@ import type {
   Affected,
   AppSettings,
   ArchiveItem,
+  BackupConfigInput,
+  BackupConfigView,
+  BackupRunResult,
+  BackupStatus,
+  BackupTestResult,
   ClipboardInfo,
   CopyResult,
   CreateResult,
@@ -24,6 +29,9 @@ import type {
   OverviewResponse,
   PasteResult,
   RebuildResult,
+  RemoteBackup,
+  RestoreResult,
+  RestoreStageResult,
   RunView,
   TodoNode,
   TrashItem,
@@ -199,4 +207,25 @@ export const ipc = {
   getOverviewToday: (): Promise<number> => invoke('get_overview_today'),
   /** 手动全量重建统计（设置页 / 排查用）。 */
   rebuildOverview: (): Promise<RebuildResult> => invoke('rebuild_overview'),
+
+  // ── WebDAV 备份与恢复（docs/14）──
+  /** 备份配置（不含密码明文，只返回 hasPassword）。 */
+  getBackupConfig: (): Promise<BackupConfigView> => invoke('get_backup_config'),
+  /** 保存备份配置；password 缺省表示保持原密码。 */
+  saveBackupConfig: (input: BackupConfigInput): Promise<BackupConfigView> =>
+    invoke('save_backup_config', { input }),
+  /** 测试 WebDAV 连接（可测试未保存草稿）。 */
+  testBackupConnection: (input: BackupConfigInput): Promise<BackupTestResult> =>
+    invoke('test_backup_connection', { input }),
+  /** 手动备份一次。 */
+  backupNow: (): Promise<BackupRunResult> => invoke('backup_now'),
+  /** 备份运行状态。 */
+  getBackupStatus: (): Promise<BackupStatus> => invoke('get_backup_status'),
+  /** 远程备份列表（按时间倒序）。 */
+  listRemoteBackups: (): Promise<RemoteBackup[]> => invoke('list_remote_backups'),
+  /** 手动恢复：下载 + 校验 + 暂存；成功后前端重启应用完成换装。 */
+  restoreBackup: (fileName: string): Promise<RestoreStageResult> =>
+    invoke('restore_backup', { fileName }),
+  /** 启动后取一次换装结果（读取即清除）。 */
+  takeRestoreResult: (): Promise<RestoreResult | null> => invoke('take_restore_result'),
 };

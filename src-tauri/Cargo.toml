@@ -34,6 +34,11 @@ socket2 = "0.6"
 # 剪贴板：WebView2 的 navigator.clipboard 在部分环境不可用（非 secure context / 权限），
 # 统一走原生剪贴板，前端仅作兜底。
 arboard = "3"
+# WebDAV 数据备份（docs/14）：HTTP 客户端 + 压缩包 + 校验和 + PROPFIND 解析。
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls"] }
+zip = { version = "9.3", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+sha2 = "0.10"
+quick-xml = "0.42"
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

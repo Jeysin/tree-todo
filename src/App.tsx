@@ -14,6 +14,7 @@ import { UpdateDialog } from './components/UpdateDialog';
 import { useLang, useT } from './i18n';
 import { ipc } from './ipc';
 import { IS_MAC } from './lib/platform';
+import { initBackupEvents } from './stores/backupStore';
 import { useOverviewStore } from './stores/overviewStore';
 import { initRunEvents, useRunStore } from './stores/runStore';
 import { useTodoStore } from './stores/todoStore';
@@ -38,6 +39,7 @@ function App() {
   const setViewMode = useTodoStore(s => s.setViewMode);
   const undo = useTodoStore(s => s.undo);
   const redo = useTodoStore(s => s.redo);
+  const showToast = useTodoStore(s => s.showToast);
 
   // 启动：文档列表 + 当前文档数据 + 回收站徽标 + 剪贴板可用态
   useEffect(() => {
@@ -69,6 +71,23 @@ function App() {
     const off = initRunEvents();
     return off;
   }, []);
+
+  // 备份状态事件 + 启动时读取「恢复换装」结果（docs/14 §5.6）。
+  useEffect(() => {
+    const off = initBackupEvents();
+    void ipc
+      .takeRestoreResult()
+      .then(result => {
+        if (!result) return;
+        showToast(
+          result.ok
+            ? t('已从备份 {file} 恢复', { file: result.fileName })
+            : t('恢复失败：{msg}', { msg: result.message }),
+        );
+      })
+      .catch(() => {});
+    return off;
+  }, [showToast, t]);
 
   // 系统菜单栏 File → 导出全部 / 导入（仅 macOS 有原生菜单；这里复用同一套 action）
   useEffect(() => {
