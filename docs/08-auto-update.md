@@ -316,7 +316,7 @@ idle ──check()──► checking ──null──► idle            （manu
 
 - 遮罩：`fixed inset-0 z-[60] bg-black/45 flex items-center justify-center`；面板 `w-[460px] rounded-xl border border-border bg-elevated shadow-2xl`。
 - 颜色全部走 token（`bg-elevated` / `border-border` / `text-muted` / `text-accent`），不硬编码。
-- 版本介绍按纯文本渲染（`whitespace-pre-wrap`），`- ` 开头的行前面加圆点；**不引入 markdown 依赖**。
+- 版本介绍按轻量纯文本渲染（不做完整 markdown）：`- ` 变圆点列表、`###` 标题变加粗行、`**` 去星号；**不引入 markdown 依赖**。可用语法与写作约束见 §7.4。
 - 按钮态：
   - `available`：`跳过此版本`（左侧弱化文字按钮，持久化跳过该版本）+ `稍后` + `立即更新`（主按钮 accent）
   - macOS / Linux：主按钮改为「前往下载」，点击打开 GitHub Releases 下载页，不做应用内安装
@@ -430,27 +430,79 @@ publish-manifest:
 5. 生成 `latest.json`：`darwin-aarch64` 与 `darwin-x86_64` **都指向同一个** `*.app.tar.gz`；`windows-x86_64` 指向 `-setup.exe`；`linux-x86_64` 指向 `*.AppImage`；`notes` 取 `release-notes/vX.Y.Z.md` 正文，`pub_date` 取 `publishedAt`。
 6. 只写出 `latest.json`；上传由 workflow 的下一个 step 完成（脚本保持纯函数、可本地重跑）。
 
-### 7.4 版本介绍（release notes）来源
+### 7.4 版本介绍（release notes）来源与格式
 
-新增 `release-notes/vX.Y.Z.md`（面向用户、10 行以内、纯文本 + `-` 列表），作为：
+新增 `release-notes/vX.Y.Z.md`（面向用户），作为：
 
 - GitHub Release 正文（`publish-manifest` job 用 `gh release edit --notes-file` 覆盖掉构建时的占位正文）
-- `latest.json` 的 `notes`（弹窗展示）
+- Gitee Release 正文（`scripts/gitee-release.mjs` 读取同一份文件）
+- `latest.json` 的 `notes`（更新弹窗展示）
 
-完整的开发明细仍写 `CHANGELOG.md`。CI 在文件缺失时失败，避免弹窗里出现空介绍。
+完整的开发明细仍写 `CHANGELOG.md`；release notes 只写用户能感知的变化。CI 在文件缺失或为空时失败，避免弹窗里出现空介绍。
 
-> 示例 `release-notes/v2.0.0.md`（已入库）：
-> ```
-> Tree Todo 2.0.0 · 首个正式版
-> - 树形（脑图）待办：任务无限分层，完成状态沿树自动传播
-> - 新增自动更新：启动时自动检查，也可从自绘标题栏「帮助」菜单（macOS 系统菜单）点击「检查更新…」
-> - Windows 可一键下载安装并重启；macOS 版会打开下载页，需手动安装
-> ```
+**固定结构**
+
+第一行固定为 `Tree Todo <版本号> · <一句话主题>`，主题写 2–4 个本版最值得说的关键词，用「、」连接。正文按下列五类分段，分类标题统一用 `###`，顺序固定：
+
+| 分类 | 写什么 | 是否必填 |
+|---|---|---|
+| 新增功能 | 这次新增、用户能直接使用的能力 | 有新增就写 |
+| 体验优化 | 已有功能更好用、更快、更顺手的改动 | 有优化就写 |
+| 问题修复 | 用户能感知到的问题被修掉 | 有修复就写 |
+| 其他改动 | 零散但用户能感知的调整（入口移除、默认值变化、行为变更等） | 可选 |
+| 升级提示 | 平台差异、安装方式、数据兼容性 | 可选 |
+
+写作约束：
+
+- 空分类直接删掉，不留空标题；也不要为了凑分类硬塞。
+- 同一分类内按重要性排序，最影响使用的排最前。
+- 一条只说一件事，尽量一行；实现细节（表结构、函数、CI job、依赖版本）留在 `CHANGELOG.md`。
+- 修复条目写用户看到的症状（如「重启后主题回到跟随系统」），不写根因分析。
+- 「升级提示」只写升级前必须知道的事：Windows 应用内更新、macOS 首次打开被拦截、Linux 安装命令、是否需要迁移数据等。
+- 整篇建议不超过 15 条；每个分类 1–5 条。弹窗内可滚动，但别让人翻太久。
+
+**渲染约束**
+
+同一份文本同时给 GitHub / Gitee 页面和更新弹窗使用。弹窗是轻量纯文本渲染（`src/components/UpdateDialog.tsx` 的 `ReleaseNotes`），只识别三种语法：
+
+- `### 分类标题`：渲染为加粗行
+- `- 列表项`：渲染为圆点列表
+- `**强调**`：弹窗里去掉星号，GitHub / Gitee 上渲染为加粗
+
+不要使用表格、链接、引用块（`>`）、嵌套列表、水平线（`---`）——这些在弹窗里会原样显示成符号，破坏排版。
+
+**模板**
+
+```md
+Tree Todo X.Y.Z · 主题关键词
+
+### 新增功能
+
+- 用户能直接使用的新能力
+
+### 体验优化
+
+- 已有功能哪里更好用了
+
+### 问题修复
+
+- 修掉了什么用户可感知的问题
+
+### 其他改动
+
+- 零散但用户能感知的调整（没有就删掉本节）
+
+### 升级提示
+
+- 升级前必须知道的事（没有就删掉本节）
+```
+
+完整示例见 `release-notes/v2.1.0.md`、`release-notes/v2.2.0.md`；v2.0.0 及更早的发布说明保留旧格式，不再回改。
 
 ### 7.5 发布 SOP
 
 1. 改 `tauri.conf.json` / `package.json` / `Cargo.toml` 版本号（三处一致）。
-2. 写 `CHANGELOG.md` 与 `release-notes/vX.Y.Z.md`。
+2. 写 `CHANGELOG.md` 与 `release-notes/vX.Y.Z.md`（后者按 §7.4 的分类格式）。
 3. `git tag vX.Y.Z && git push origin vX.Y.Z`。
 4. CI 出包 → 生成 `latest.json` → 挂到 Release。
 5. 用旧版本安装包实测一次升级（§10.2 U-08）。

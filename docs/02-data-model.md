@@ -277,5 +277,5 @@ stateDiagram-v2
 - **删除目录 = 整个目录进回收站**：`trashFolders` 里保存该目录子树的全部 `FolderMeta` 与 `DocMeta`（含原始 id 与父子关系），文档文件移入 `trash/`；
 - **恢复目录**：按快照重建目录结构与文档归属，文件移回 `docs/`；若原父目录已不存在则回到根层级；
 - 至少保留一个活动文档，删除目录若会导致没有文档则拒绝（`LastDocument`）。
-- **备份 / 恢复相关文件（v2.3.0）**：`app_data_dir/backup.json` 存 WebDAV 配置与最近备份状态（不属于 `documents.json`，也不改变索引 schema）；`app_data_dir/restore/` 存恢复下载校验后的暂存目录与 `pending.json`；`app_data_dir/backups/pre-restore-*` 保存换装前的本机安全快照（保留最近 3 份）。备份包内的 `documents.json` 是按用户勾选项与成功快照裁剪后的副本，规则见 `14-webdav-backup-design.md` §4。
+- **备份 / 恢复相关文件（v2.2.0）**：`app_data_dir/backup.json` 存 WebDAV 配置与最近备份状态（不属于 `documents.json`，也不改变索引 schema）；`app_data_dir/restore/` 存恢复下载校验后的暂存目录与 `pending.json`；`app_data_dir/backups/pre-restore-*` 保存换装前的本机安全快照（保留最近 3 份）。备份包内的 `documents.json` 是按用户勾选项与成功快照裁剪后的副本，规则见 `14-webdav-backup-design.md` §4。
 

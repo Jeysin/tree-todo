@@ -160,7 +160,7 @@ pnpm release:gitee --tag v2.1.0 --dry-run
 
 ```bash
 # 1) 改版本号：package.json / src-tauri/Cargo.toml / src-tauri/tauri.conf.json / Cargo.lock
-# 2) 写 release-notes/v2.1.0.md（同时作为 GitHub 与 Gitee 的 release 正文）
+# 2) 按 docs/08 §7.4 的分类格式写 release-notes/v2.1.0.md（同时作为 GitHub 与 Gitee 的 release 正文）
 git tag v2.1.0 && git push origin v2.1.0
 
 # 3) 等 Actions 的 build（三腿）+ Publish updater manifest 全绿

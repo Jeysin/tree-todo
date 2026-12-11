@@ -1,7 +1,7 @@
 # 14 · WebDAV 数据备份与恢复 · 技术方案
 
 > **状态**：已评审确认（2026-12-10），按确认结果实施
-> **目标版本**：v2.3.0（建议；当前 2.1.0）
+> **目标版本**：v2.2.0（建议；当前 2.1.0）
 > **需求来源**：2026-12-10 需求 + 评审决策——设置中配置 WebDAV（地址 / 用户名 / 密码 / 多级备份目录）；开启后默认每 30 分钟自动备份（可改）；手动备份；仅手动触发恢复且需二次确认；备份数据项由用户勾选。
 > **前置阅读**：`01-overview.md`、`02-data-model.md` §6、`04-ui-ux-design.md`、`06-agent-integration.md`、`AGENTS.md`
 > **术语**：**远程备份包** = 本机所选数据项打成的 zip 快照；**恢复** = 用远程备份包替换本机**所选数据项**，不做文档级合并。
@@ -141,7 +141,7 @@ mcp.json                    # 勾选「MCP 凭据」且本机存在时存在
 {
   "format": "tree-todo.backup",
   "version": 1,
-  "appVersion": "2.3.0",
+  "appVersion": "2.2.0",
   "createdAt": "2026-12-10T06:20:00Z",
   "trigger": "auto",
   "included": {
@@ -603,6 +603,6 @@ interface BackupState {
 | `02-data-model.md` | `app_data_dir` 文件清单补 `backup.json`、`restore/`、`backups/pre-restore-*` |
 | `03-feature-design.md` | 功能表新增「WebDAV 备份与恢复」 |
 | `04-ui-ux-design.md` | 设置页备份区块、恢复双层弹窗 |
-| `05-roadmap.md` | 新里程碑（v2.3.0） |
+| `05-roadmap.md` | 新里程碑（v2.2.0） |
 | `AGENTS.md` | 红线：备份只读；恢复仅手动 + 二次确认 + 重启换装；`global.db` 不备份 |
 | `CHANGELOG.md` / `README` 中英 | 新功能条目 |
