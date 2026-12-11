@@ -4,9 +4,9 @@
 
 use tauri::State;
 
+use crate::AppState;
 use crate::error::AppResult;
 use crate::model::{DocIndex, TrashItem};
-use crate::AppState;
 
 /// 回收站列表（文档 + 目录）。
 #[tauri::command]

@@ -38,7 +38,11 @@ pub fn create_folder(
 }
 
 #[tauri::command]
-pub fn rename_folder(state: State<'_, AppState>, id: String, name: String) -> AppResult<FolderMeta> {
+pub fn rename_folder(
+    state: State<'_, AppState>,
+    id: String,
+    name: String,
+) -> AppResult<FolderMeta> {
     state.docs.rename_folder(&id, &name)
 }
 
@@ -83,10 +87,7 @@ pub fn get_settings(state: State<'_, AppState>) -> AppResult<AppSettings> {
 
 /// 修改回收站保留天数并立即清理过期条目（0 = 不自动清理）。
 #[tauri::command]
-pub fn set_trash_retention_days(
-    state: State<'_, AppState>,
-    days: u32,
-) -> AppResult<AppSettings> {
+pub fn set_trash_retention_days(state: State<'_, AppState>, days: u32) -> AppResult<AppSettings> {
     if days > 3650 {
         return Err(AppError::BadRequest("保留天数需在 0–3650 之间".into()));
     }
@@ -100,10 +101,7 @@ pub fn set_trash_retention_days(
 /// 空文本 = 恢复默认：约束段永远存在，用户改的是内容而不是「有没有」。
 /// 每行一条，渲染时统一加 `- ` 前缀；用户自己写的列表符号会被去掉。
 #[tauri::command]
-pub fn set_prompt_constraints(
-    state: State<'_, AppState>,
-    text: String,
-) -> AppResult<AppSettings> {
+pub fn set_prompt_constraints(state: State<'_, AppState>, text: String) -> AppResult<AppSettings> {
     let count = text.chars().count();
     if count > crate::agents::MAX_PROMPT_CONSTRAINTS_CHARS {
         return Err(AppError::BadRequest(format!(
@@ -132,7 +130,11 @@ pub fn delete_folder(state: State<'_, AppState>, id: String) -> AppResult<DocInd
             .ok_or(AppError::LastDocument)?;
         let db = Db::open(&state.docs.db_path(&next))?;
         *cur = CurrentDoc { id: next, db };
-        state.history.lock().expect("history mutex poisoned").clear();
+        state
+            .history
+            .lock()
+            .expect("history mutex poisoned")
+            .clear();
     }
 
     let idx = state.docs.delete_folder(&id)?;
@@ -160,7 +162,11 @@ pub fn delete_document(state: State<'_, AppState>, id: String) -> AppResult<DocI
             .ok_or(AppError::LastDocument)?;
         let db = Db::open(&state.docs.db_path(&next))?;
         *cur = CurrentDoc { id: next, db };
-        state.history.lock().expect("history mutex poisoned").clear();
+        state
+            .history
+            .lock()
+            .expect("history mutex poisoned")
+            .clear();
     }
 
     let mut idx = state.docs.trash(&id)?;
@@ -189,7 +195,11 @@ pub fn switch_document(state: State<'_, AppState>, id: String) -> AppResult<()> 
         id: id.clone(),
         db: new_db,
     };
-    state.history.lock().expect("history mutex poisoned").clear();
+    state
+        .history
+        .lock()
+        .expect("history mutex poisoned")
+        .clear();
     state.docs.set_last_opened(&id)?;
     // 后台巡检只盯当前文档：切过来先告诉统计服务（docs/10 §4.7）。
     state.stats.set_current(&id);

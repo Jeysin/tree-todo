@@ -3,13 +3,12 @@
 //! v0.3：所有「视图查询」一律过滤 `deleted_at IS NULL`（回收站机制）；
 //! status 变更统一维护 `completed_at`（统计面板数据来源）。
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::error::{AppError, AppResult};
 use crate::model::{ExecDetail, ExecState, Node, NodeExecution, NodeStatus};
 
-const COLS: &str =
-    "id, parent_id, content, note, status, position, collapsed, created_at, updated_at, deleted_at, completed_at, \
+const COLS: &str = "id, parent_id, content, note, status, position, collapsed, created_at, updated_at, deleted_at, completed_at, \
      exec_state, exec_run_id, exec_agent_id, exec_agent_name, exec_started_at, exec_finished_at, exec_duration_ms, exec_needs_confirm, exec_detail";
 
 fn row_to_node(row: &rusqlite::Row) -> rusqlite::Result<Node> {
@@ -49,7 +48,10 @@ fn row_to_node(row: &rusqlite::Row) -> rusqlite::Result<Node> {
     })
 }
 
-fn collect(mut stmt: rusqlite::Statement<'_>, params: &[&dyn rusqlite::ToSql]) -> AppResult<Vec<Node>> {
+fn collect(
+    mut stmt: rusqlite::Statement<'_>,
+    params: &[&dyn rusqlite::ToSql],
+) -> AppResult<Vec<Node>> {
     let rows = stmt.query_map(params, row_to_node)?;
     let mut out = Vec::new();
     for row in rows {

@@ -8,12 +8,12 @@ use std::collections::{HashMap, HashSet};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 
+use crate::AppState;
 use crate::agents::{self, PromptVariant};
 use crate::db::{exec, queries, runs};
 use crate::error::{AppError, AppResult};
 use crate::history;
 use crate::model::{Affected, Node, RunStatus, RunView};
-use crate::AppState;
 
 fn now() -> String {
     chrono::Utc::now().to_rfc3339()
@@ -28,8 +28,16 @@ fn children_map(all: &[Node]) -> HashMap<String, Vec<String>> {
     }
     for v in map.values_mut() {
         v.sort_by(|a, b| {
-            let pa = all.iter().find(|n| &n.id == a).map(|n| n.position).unwrap_or(0.0);
-            let pb = all.iter().find(|n| &n.id == b).map(|n| n.position).unwrap_or(0.0);
+            let pa = all
+                .iter()
+                .find(|n| &n.id == a)
+                .map(|n| n.position)
+                .unwrap_or(0.0);
+            let pb = all
+                .iter()
+                .find(|n| &n.id == b)
+                .map(|n| n.position)
+                .unwrap_or(0.0);
             pa.partial_cmp(&pb).unwrap_or(std::cmp::Ordering::Equal)
         });
     }
@@ -50,8 +58,15 @@ struct PromptInputs {
 fn prompt_inputs(state: &State<'_, AppState>, node_ids: &[String]) -> AppResult<PromptInputs> {
     let doc = state.current.lock().expect("current doc mutex poisoned");
     let all_nodes = queries::all_nodes(&doc.db.conn)?;
-    let map: HashMap<String, Node> = all_nodes.iter().cloned().map(|n| (n.id.clone(), n)).collect();
-    let raw: Vec<Node> = node_ids.iter().filter_map(|id| map.get(id).cloned()).collect();
+    let map: HashMap<String, Node> = all_nodes
+        .iter()
+        .cloned()
+        .map(|n| (n.id.clone(), n))
+        .collect();
+    let raw: Vec<Node> = node_ids
+        .iter()
+        .filter_map(|id| map.get(id).cloned())
+        .collect();
     // 去重 + 剔除祖先已选中的后代 + 按树前序排列：顺序与「复制几次」都由 Rust 定，前端只报选区。
     let selected = agents::normalize_selection(&raw, &map);
     if selected.is_empty() {
@@ -68,7 +83,13 @@ fn prompt_inputs(state: &State<'_, AppState>, node_ids: &[String]) -> AppResult<
         .as_ref()
         .map(|i| agents::normalize_constraints(&i.prompt_constraints))
         .unwrap_or_else(|| agents::DEFAULT_PROMPT_CONSTRAINTS.to_string());
-    Ok(PromptInputs { selected, all: map, children, doc_name, constraints })
+    Ok(PromptInputs {
+        selected,
+        all: map,
+        children,
+        doc_name,
+        constraints,
+    })
 }
 
 /// 「复制 Prompt」的结果：带回执变体携带 run_id（前端 toast 与测试定位用）。
@@ -112,7 +133,12 @@ pub fn copy_prompt(
             variant,
             constraints: &inputs.constraints,
         });
-        return Ok(CopyResult { prompt, run_id: None, reused: false, task_count });
+        return Ok(CopyResult {
+            prompt,
+            run_id: None,
+            reused: false,
+            task_count,
+        });
     }
 
     // ── 带回执：复用 / 收口空闲轮 / 新建（D31）──
@@ -305,11 +331,12 @@ pub fn accept_run(
         for id in &node_ids {
             exec::clear_node(tx, id)?;
             if let Ok(node) = queries::get_node(tx, id)
-                && node.status != crate::model::NodeStatus::Done {
-                    for n in crate::propagate::complete(tx, id)? {
-                        upserted.insert(n.id.clone(), n);
-                    }
+                && node.status != crate::model::NodeStatus::Done
+            {
+                for n in crate::propagate::complete(tx, id)? {
+                    upserted.insert(n.id.clone(), n);
                 }
+            }
         }
         runs::maybe_mark_reviewed(tx, &run_id)?;
         exec::sync_run(tx, &run_id)?;
@@ -321,7 +348,10 @@ pub fn accept_run(
     tx.commit()?;
     drop(doc);
     state.stats.mark_dirty(&doc_id);
-    let _ = app.emit("run:status", serde_json::json!({ "runId": run_id, "reason": "accepted" }));
+    let _ = app.emit(
+        "run:status",
+        serde_json::json!({ "runId": run_id, "reason": "accepted" }),
+    );
     Ok(affected)
 }
 
@@ -339,21 +369,29 @@ pub fn reject_run(
     for id in &node_ids {
         exec::clear_node(&tx, id)?;
         if !feedback.trim().is_empty()
-            && let Ok(node) = queries::get_node(&tx, id) {
-                let stamp = chrono::Local::now().format("%Y-%m-%d %H:%M");
-                let note = if node.note.trim().is_empty() {
-                    format!("## 执行反馈（{stamp}）\n{}", feedback.trim())
-                } else {
-                    format!("{}\n\n## 执行反馈（{stamp}）\n{}", node.note, feedback.trim())
-                };
-                queries::update_note(&tx, id, &note, &now())?;
-            }
+            && let Ok(node) = queries::get_node(&tx, id)
+        {
+            let stamp = chrono::Local::now().format("%Y-%m-%d %H:%M");
+            let note = if node.note.trim().is_empty() {
+                format!("## 执行反馈（{stamp}）\n{}", feedback.trim())
+            } else {
+                format!(
+                    "{}\n\n## 执行反馈（{stamp}）\n{}",
+                    node.note,
+                    feedback.trim()
+                )
+            };
+            queries::update_note(&tx, id, &note, &now())?;
+        }
     }
     runs::maybe_mark_reviewed(&tx, &run_id)?;
     exec::sync_run(&tx, &run_id)?;
     tx.commit()?;
     drop(doc);
-    let _ = app.emit("run:status", serde_json::json!({ "runId": run_id, "reason": "rejected" }));
+    let _ = app.emit(
+        "run:status",
+        serde_json::json!({ "runId": run_id, "reason": "rejected" }),
+    );
     Ok(())
 }
 
@@ -377,11 +415,17 @@ pub fn accept_node(
         } else {
             crate::propagate::complete(tx, &node_id)?
         };
-        Ok(Affected { upserted, removed: Vec::new() })
+        Ok(Affected {
+            upserted,
+            removed: Vec::new(),
+        })
     })?;
     tx.commit()?;
     state.stats.mark_dirty(&doc_id);
-    let _ = app.emit("run:status", serde_json::json!({ "runId": "", "reason": "accepted-node" }));
+    let _ = app.emit(
+        "run:status",
+        serde_json::json!({ "runId": "", "reason": "accepted-node" }),
+    );
     Ok(affected)
 }
 
@@ -400,9 +444,7 @@ pub fn dismiss_node(state: State<'_, AppState>, node_id: String) -> AppResult<Af
         rusqlite::params![node_id, ts],
     )?;
     let affected_runs: Vec<String> = {
-        let mut stmt = tx.prepare(
-            "SELECT DISTINCT run_id FROM run_nodes WHERE node_id = ?1",
-        )?;
+        let mut stmt = tx.prepare("SELECT DISTINCT run_id FROM run_nodes WHERE node_id = ?1")?;
         let rows = stmt.query_map(rusqlite::params![node_id], |r| r.get::<_, String>(0))?;
         rows.collect::<Result<Vec<_>, _>>()?
     };
@@ -418,7 +460,10 @@ pub fn dismiss_node(state: State<'_, AppState>, node_id: String) -> AppResult<Af
     }
     let node = queries::get_node(&tx, &node_id)?;
     tx.commit()?;
-    Ok(Affected { upserted: vec![node], removed: Vec::new() })
+    Ok(Affected {
+        upserted: vec![node],
+        removed: Vec::new(),
+    })
 }
 
 #[derive(Serialize)]
@@ -433,7 +478,11 @@ pub struct ExecCounts {
 pub fn exec_counts(state: State<'_, AppState>) -> AppResult<ExecCounts> {
     let doc = state.current.lock().expect("current doc mutex poisoned");
     let (running, awaiting, failed) = exec::counts(&doc.db.conn)?;
-    Ok(ExecCounts { running, awaiting, failed })
+    Ok(ExecCounts {
+        running,
+        awaiting,
+        failed,
+    })
 }
 
 /// 待验收的运行（顶部徽标 / 平铺视图筛选）。
@@ -541,10 +590,7 @@ pub fn get_mcp_config(state: State<'_, AppState>) -> AppResult<McpConfigView> {
 
 /// 开关 MCP 服务：关闭立即停止监听并释放端口；开启时重新绑定（端口沿用 mcp.json）。
 #[tauri::command]
-pub fn set_mcp_enabled(
-    state: State<'_, AppState>,
-    enabled: bool,
-) -> AppResult<McpConfigView> {
+pub fn set_mcp_enabled(state: State<'_, AppState>, enabled: bool) -> AppResult<McpConfigView> {
     if enabled {
         let started = state.runtime.enable();
         // 即使端口全被占用也保存开关：下次启动会自动重试，设置页也能看到「开关开、服务未运行」。

@@ -12,16 +12,16 @@ use rusqlite::Connection;
 use tauri::State;
 use uuid::Uuid;
 
-use crate::db::{exec, queries, Db};
+use crate::AppState;
+use crate::db::{Db, exec, queries};
 use crate::error::{AppError, AppResult};
 use crate::history;
 use crate::model::{
-    BundleDocument, BundleFolder, DocIndex, ExportBundle, ExportDoc, ImportNode, ImportResult, Node,
-    NodeStatus, BUNDLE_FORMAT, BUNDLE_VERSION,
+    BUNDLE_FORMAT, BUNDLE_VERSION, BundleDocument, BundleFolder, DocIndex, ExportBundle, ExportDoc,
+    ImportNode, ImportResult, Node, NodeStatus,
 };
 use crate::propagate;
 use crate::storage::DocStore;
-use crate::AppState;
 
 fn now() -> String {
     chrono::Utc::now().to_rfc3339()
@@ -242,11 +242,7 @@ pub fn import_bundle(
                 }
             }
         }
-        other => {
-            return Err(AppError::ImportFormat(format!(
-                "未知的导出类型: {other}"
-            )))
-        }
+        other => return Err(AppError::ImportFormat(format!("未知的导出类型: {other}"))),
     }
     // 导入的文档带 done 节点：首次统计需要重算（按各自 completed_at 归历史）。
     for id in &result.document_ids {
@@ -414,7 +410,12 @@ mod tests {
                 assert!(ids.contains(p), "悬空父引用 {p}");
                 steps += 1;
                 assert!(steps <= list.len(), "父链成环");
-                cursor = list.iter().find(|x| x.id == p).unwrap().parent_id.as_deref();
+                cursor = list
+                    .iter()
+                    .find(|x| x.id == p)
+                    .unwrap()
+                    .parent_id
+                    .as_deref();
             }
         }
     }
@@ -503,10 +504,7 @@ mod tests {
                 .as_deref(),
             Some("a")
         );
-        assert_eq!(
-            restored.iter().filter(|n| n.parent_id.is_none()).count(),
-            1
-        );
+        assert_eq!(restored.iter().filter(|n| n.parent_id.is_none()).count(), 1);
 
         // Windows 上 RemoveDirectory 可能因变更通知延迟报「目录不是空的」（目录实际已空），
         // 重试即可；清理失败不影响测试结论。

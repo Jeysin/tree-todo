@@ -123,10 +123,7 @@ pub fn capture(
         all.extend(queries::subtree_nodes(conn, id)?);
     }
 
-    let by_id: HashMap<String, Node> = all
-        .iter()
-        .map(|n| (n.id.clone(), n.clone()))
-        .collect();
+    let by_id: HashMap<String, Node> = all.iter().map(|n| (n.id.clone(), n.clone())).collect();
     // 顶层节点的父在快照之外（可能指向树外节点），统一归入 None 组。
     let mut by_parent: HashMap<Option<String>, Vec<Node>> = HashMap::new();
     for n in all {
@@ -271,7 +268,10 @@ pub fn materialize(
                 (parent_id.to_string(), pos)
             }
             Some(p) => (
-                id_map.get(p).cloned().unwrap_or_else(|| parent_id.to_string()),
+                id_map
+                    .get(p)
+                    .cloned()
+                    .unwrap_or_else(|| parent_id.to_string()),
                 n.position,
             ),
         };
@@ -352,8 +352,13 @@ mod tests {
         let b = create(&db, Some(&a), "B");
         let e = create(&db, Some(&root), "E");
 
-        let clip = capture(&db.conn, &[a.clone(), b.clone(), e.clone(), a.clone()], "d", "文档")
-            .unwrap();
+        let clip = capture(
+            &db.conn,
+            &[a.clone(), b.clone(), e.clone(), a.clone()],
+            "d",
+            "文档",
+        )
+        .unwrap();
         assert_eq!(clip.info.node_count, 2);
         assert_eq!(clip.info.total_count, 3);
         let tops: Vec<&str> = clip
@@ -385,9 +390,18 @@ mod tests {
         let (nodes, new_ids) = materialize(&clip, "TARGET", 9000.0, TS);
         assert_eq!(nodes.len(), 2);
         assert_eq!(new_ids.len(), 1);
-        assert!(!nodes.iter().any(|n| n.id == a || n.id == b), "必须重新分配 id");
-        assert!(nodes.iter().all(|n| n.status == NodeStatus::Done), "完成状态应整体保留");
-        assert!(nodes.iter().all(|n| n.completed_at.is_some()), "completed_at 应随 done 一起保留");
+        assert!(
+            !nodes.iter().any(|n| n.id == a || n.id == b),
+            "必须重新分配 id"
+        );
+        assert!(
+            nodes.iter().all(|n| n.status == NodeStatus::Done),
+            "完成状态应整体保留"
+        );
+        assert!(
+            nodes.iter().all(|n| n.completed_at.is_some()),
+            "completed_at 应随 done 一起保留"
+        );
         assert!(nodes.iter().all(|n| n.execution.is_none()), "执行态不复制");
         let top = &nodes[0];
         assert_eq!(top.parent_id.as_deref(), Some("TARGET"));
@@ -411,7 +425,11 @@ mod tests {
         assert_eq!(new_ids.len(), 2);
         assert_eq!(nodes[0].position, 500.0);
         assert_eq!(nodes[1].position, 500.0 + POSITION_STEP);
-        assert!(nodes.iter().all(|n| n.parent_id.as_deref() == Some("TARGET")));
+        assert!(
+            nodes
+                .iter()
+                .all(|n| n.parent_id.as_deref() == Some("TARGET"))
+        );
     }
 
     /// CP5：跨文档粘贴 = 新文档里重建整棵子树；CC1 让 done 目标回退 pending；撤销整体回滚。
@@ -456,7 +474,11 @@ mod tests {
         tx.commit().unwrap();
 
         assert_eq!(new_ids.len(), 1);
-        assert_eq!(queries::all_nodes(&dst.conn).unwrap().len(), 3, "目标根 + A' + B'");
+        assert_eq!(
+            queries::all_nodes(&dst.conn).unwrap().len(),
+            3,
+            "目标根 + A' + B'"
+        );
         assert_eq!(
             status(&dst, &target),
             NodeStatus::Pending,
@@ -471,7 +493,11 @@ mod tests {
         tx.commit().unwrap();
         assert_eq!(patch.removed.len(), 2, "undo 应删除两个新节点");
         assert_eq!(queries::all_nodes(&dst.conn).unwrap().len(), 1);
-        assert_eq!(status(&dst, &target), NodeStatus::Done, "undo 应恢复目标原状态");
+        assert_eq!(
+            status(&dst, &target),
+            NodeStatus::Done,
+            "undo 应恢复目标原状态"
+        );
     }
 
     /// CP6：空选区与不存在的节点都要报错，不能生成脏剪贴板。
@@ -590,12 +616,18 @@ mod tests {
         .unwrap();
         tx.commit().unwrap();
 
-        assert_eq!(status(&dst, &target), NodeStatus::Done, "所有子 done → 目标保持 done");
+        assert_eq!(
+            status(&dst, &target),
+            NodeStatus::Done,
+            "所有子 done → 目标保持 done"
+        );
         assert_eq!(status(&dst, &new_ids[0]), NodeStatus::Done);
-        assert!(queries::get_node(&dst.conn, &new_ids[0])
-            .unwrap()
-            .completed_at
-            .is_some());
+        assert!(
+            queries::get_node(&dst.conn, &new_ids[0])
+                .unwrap()
+                .completed_at
+                .is_some()
+        );
         assert_eq!(queries::child_count(&dst.conn, &target).unwrap(), 1);
     }
 

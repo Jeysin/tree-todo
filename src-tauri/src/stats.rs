@@ -15,11 +15,11 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Duration as ChronoDuration, FixedOffset, Local, NaiveDate, Utc};
-use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
-use crate::global_db::{meta_get, meta_set, GlobalDb};
+use crate::global_db::{GlobalDb, meta_get, meta_set};
 use crate::model::NodeStatus;
 use crate::storage::DocStore;
 
@@ -161,10 +161,10 @@ impl StatsService {
 
     fn build(docs: DocStore, db: GlobalDb) -> AppResult<Arc<Self>> {
         let tz_offset_min = local_offset_minutes();
-        let stored: Option<i32> = meta_get(&db.conn, "tz_offset_min")?
-            .and_then(|v| v.parse::<i32>().ok());
-        let stored_day_start: Option<u32> = meta_get(&db.conn, "day_start_hour")?
-            .and_then(|v| v.parse::<u32>().ok());
+        let stored: Option<i32> =
+            meta_get(&db.conn, "tz_offset_min")?.and_then(|v| v.parse::<i32>().ok());
+        let stored_day_start: Option<u32> =
+            meta_get(&db.conn, "day_start_hour")?.and_then(|v| v.parse::<u32>().ok());
 
         let mut db = db;
         meta_set(&db.conn, "tz_offset_min", &tz_offset_min.to_string())?;
@@ -172,7 +172,8 @@ impl StatsService {
 
         // 时区 / 日界变了 → 历史日期归属全变，必须全部重算（docs/10 §4.8）。
         // 首次打开 stored 为 None，也走这条路径；重算成本是文档数 × 几毫秒。
-        let need_rebuild = stored != Some(tz_offset_min) || stored_day_start != Some(DAY_START_HOUR);
+        let need_rebuild =
+            stored != Some(tz_offset_min) || stored_day_start != Some(DAY_START_HOUR);
         if need_rebuild {
             if let Err(err) = rebuild_all(&mut db, &docs, DAY_START_HOUR) {
                 eprintln!("全局统计首次重建失败: {err}");
@@ -583,13 +584,11 @@ impl StatsService {
         let all: HashSet<String> = index.documents.iter().map(|d| d.id.clone()).collect();
         match scope {
             OverviewScope::All => Ok(all),
-            OverviewScope::Document { doc_id } => {
-                Ok(if all.contains(doc_id) {
-                    HashSet::from([doc_id.clone()])
-                } else {
-                    HashSet::new()
-                })
-            }
+            OverviewScope::Document { doc_id } => Ok(if all.contains(doc_id) {
+                HashSet::from([doc_id.clone()])
+            } else {
+                HashSet::new()
+            }),
             OverviewScope::Folder { folder_id } => {
                 let mut folders: HashSet<String> = HashSet::from([folder_id.clone()]);
                 // 目录层级很浅，简单闭包迭代足够（也避免递归爆栈）。
@@ -700,9 +699,8 @@ impl StatsService {
         let Ok(mut stmt) = db.conn.prepare("SELECT doc_id, state FROM doc_sync") else {
             return (0, 0);
         };
-        let Ok(rows) = stmt.query_map([], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-        }) else {
+        let Ok(rows) = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+        else {
             return (0, 0);
         };
         let mut synced = 0;
@@ -942,7 +940,7 @@ fn rebuild_all(db: &mut GlobalDb, docs: &DocStore, day_start_hour: u32) -> AppRe
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::{queries, Db};
+    use crate::db::{Db, queries};
     use crate::model::{Node, NodeStatus};
 
     fn node(
@@ -1069,7 +1067,9 @@ mod tests {
                 .sum::<i64>(),
             1
         );
-        db.conn.execute("DELETE FROM nodes WHERE id = 'leaf'", []).unwrap();
+        db.conn
+            .execute("DELETE FROM nodes WHERE id = 'leaf'", [])
+            .unwrap();
         let buckets = buckets_from_conn(&db.conn, 0).unwrap();
         assert!(
             buckets.done.is_empty(),
@@ -1101,7 +1101,12 @@ mod tests {
             let root = queries::root_id(&db.conn).unwrap().unwrap();
 
             // 昨天创建、仍未完成：创建桶 +1，完成桶 0。
-            let mut pending_leaf = node("pending-leaf", Some(root.as_str()), NodeStatus::Pending, None);
+            let mut pending_leaf = node(
+                "pending-leaf",
+                Some(root.as_str()),
+                NodeStatus::Pending,
+                None,
+            );
             pending_leaf.created_at = yesterday_local.to_rfc3339();
             pending_leaf.updated_at = pending_leaf.created_at.clone();
             queries::insert_node(&db.conn, &pending_leaf).unwrap();
@@ -1190,7 +1195,10 @@ mod tests {
     fn current_streak_does_not_break_on_empty_today() {
         let today = NaiveDate::from_ymd_opt(2026, 11, 14).unwrap();
         assert_eq!(
-            current_streak(&date_set(&["2026-11-14", "2026-11-13", "2026-11-12"]), today),
+            current_streak(
+                &date_set(&["2026-11-14", "2026-11-13", "2026-11-12"]),
+                today
+            ),
             3
         );
         // 今天还是 0：从昨天起算，不打断
@@ -1314,11 +1322,7 @@ mod tests {
     #[test]
     fn fingerprint_changes_on_status_flip() {
         let db = Db::open_in_memory().unwrap();
-        queries::insert_node(
-            &db.conn,
-            &node("root", None, NodeStatus::Pending, None),
-        )
-        .unwrap();
+        queries::insert_node(&db.conn, &node("root", None, NodeStatus::Pending, None)).unwrap();
         let before = fingerprint(&db.conn).unwrap();
         queries::update_status(&db.conn, "root", NodeStatus::Done, &Utc::now().to_rfc3339())
             .unwrap();

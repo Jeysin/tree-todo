@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use chrono::Utc;
-use rusqlite::{params, Connection, TransactionBehavior};
+use rusqlite::{Connection, TransactionBehavior, params};
 use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
@@ -98,7 +98,11 @@ impl Db {
                     "INSERT INTO schema_migrations
                      (version, name, applied_at, app_version, duration_ms, backup_path)
                      VALUES (4, 'agent_execution', ?1, ?2, 0, ?3)",
-                    params![Utc::now().to_rfc3339(), env!("CARGO_PKG_VERSION"), backup_path],
+                    params![
+                        Utc::now().to_rfc3339(),
+                        env!("CARGO_PKG_VERSION"),
+                        backup_path
+                    ],
                 )?;
                 let after = node_digest(tx)?;
                 if after != before_v4 {
@@ -112,7 +116,9 @@ impl Db {
                     |r| r.get(0),
                 )?;
                 if nonzero != 0 {
-                    return Err(AppError::Migration("迁移后 exec_state 应全部为 none".into()));
+                    return Err(AppError::Migration(
+                        "迁移后 exec_state 应全部为 none".into(),
+                    ));
                 }
                 let runs: i64 = tx.query_row("SELECT COUNT(*) FROM runs", [], |r| r.get(0))?;
                 if runs != 0 {
@@ -149,32 +155,33 @@ impl Db {
     /// - 多根文档：新建一个「任务线」根，把原有根按 position 顺序挂到新根下。
     /// - 单根 / 空文档保持不变；空文档由 `ensure_root` 在文件库打开时补根。
     fn migrate_single_root(conn: &Connection) -> AppResult<()> {
-    // 旧版节点回收站 → 物理删除，避免遗留不可见数据。
-    conn.execute("DELETE FROM nodes WHERE deleted_at IS NOT NULL", [])?;
+        // 旧版节点回收站 → 物理删除，避免遗留不可见数据。
+        conn.execute("DELETE FROM nodes WHERE deleted_at IS NOT NULL", [])?;
 
-    let roots: Vec<String> = {
-        let mut stmt = conn.prepare("SELECT id FROM nodes WHERE parent_id IS NULL ORDER BY position")?;
-        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
-        rows.collect::<Result<Vec<_>, _>>()?
-    };
-    if roots.len() <= 1 {
-        return Ok(());
-    }
-
-    let ts = Utc::now().to_rfc3339();
-    let root_id = Uuid::new_v4().to_string();
-    let root_status = {
-        let pending: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM nodes WHERE parent_id IS NULL AND status != 'done'",
-            [],
-            |r| r.get(0),
-        )?;
-        if pending == 0 {
-            NodeStatus::Done
-        } else {
-            NodeStatus::Pending
+        let roots: Vec<String> = {
+            let mut stmt =
+                conn.prepare("SELECT id FROM nodes WHERE parent_id IS NULL ORDER BY position")?;
+            let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+            rows.collect::<Result<Vec<_>, _>>()?
+        };
+        if roots.len() <= 1 {
+            return Ok(());
         }
-    };
+
+        let ts = Utc::now().to_rfc3339();
+        let root_id = Uuid::new_v4().to_string();
+        let root_status = {
+            let pending: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM nodes WHERE parent_id IS NULL AND status != 'done'",
+                [],
+                |r| r.get(0),
+            )?;
+            if pending == 0 {
+                NodeStatus::Done
+            } else {
+                NodeStatus::Pending
+            }
+        };
         let root = Node {
             id: root_id.clone(),
             parent_id: None,
@@ -199,7 +206,7 @@ impl Db {
             params![root_id, root.id],
         )?;
         Ok(())
-}
+    }
 
     /// 确保文件库存在唯一根任务；返回是否新建。
     pub fn ensure_root(&self, content: &str) -> AppResult<bool> {
@@ -387,18 +394,13 @@ fn backup_before_migration(conn: &Connection, path: &Path, from: u32) -> AppResu
     } else {
         parent
     };
-    let dir = app_dir
-        .join("backups")
-        .join(format!("v{CURRENT_SCHEMA}"));
+    let dir = app_dir.join("backups").join(format!("v{CURRENT_SCHEMA}"));
     std::fs::create_dir_all(&dir)?;
     let stem = path
         .file_stem()
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_else(|| "doc".to_string());
-    let name = format!(
-        "{stem}-{}-v{from}.db",
-        Utc::now().format("%Y%m%d-%H%M%S")
-    );
+    let name = format!("{stem}-{}-v{from}.db", Utc::now().format("%Y%m%d-%H%M%S"));
     let target = dir.join(name);
     conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
     conn.execute("VACUUM INTO ?1", params![target.to_string_lossy()])?;
@@ -507,7 +509,10 @@ mod tests {
         let nodes = queries::all_nodes(&db.conn).unwrap();
         assert_eq!(nodes.len(), 1);
         assert_eq!(nodes[0].content, "旧任务");
-        assert!(nodes[0].execution.is_none(), "老数据升级后 exec_state 必须为 none");
+        assert!(
+            nodes[0].execution.is_none(),
+            "老数据升级后 exec_state 必须为 none"
+        );
 
         let runs: i64 = db
             .conn

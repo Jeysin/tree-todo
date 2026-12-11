@@ -1,4 +1,4 @@
-﻿//! 多文档存储（docs/05 M3）：每个文档一个独立 SQLite 文件（app_data_dir/docs/{id}.db），
+//! 多文档存储（docs/05 M3）：每个文档一个独立 SQLite 文件（app_data_dir/docs/{id}.db），
 //! 索引记录在 app_data_dir/documents.json；首次启动自动迁移旧的单库文件（含 WAL）。
 
 use std::fs;
@@ -51,9 +51,9 @@ fn top_position(idx: &DocIndex, parent: Option<&str>) -> f64 {
         .iter()
         .filter(|d| d.folder_id.as_deref() == parent)
         .map(|d| d.position);
-    let min = folders.chain(docs).fold(None::<f64>, |acc, p| {
-        Some(acc.map_or(p, |a| a.min(p)))
-    });
+    let min = folders
+        .chain(docs)
+        .fold(None::<f64>, |acc, p| Some(acc.map_or(p, |a| a.min(p))));
     match min {
         Some(m) => m - POSITION_STEP,
         None => POSITION_STEP,
@@ -158,7 +158,9 @@ impl DocStore {
             }
         }
         if !moved_db {
-            return Err(AppError::NodeNotFound(format!("文档 {id} 的数据库文件不存在")));
+            return Err(AppError::NodeNotFound(format!(
+                "文档 {id} 的数据库文件不存在"
+            )));
         }
         Ok(())
     }
@@ -208,10 +210,11 @@ impl DocStore {
                 // .bak 兜底：索引损坏时不至于整个应用打不开。
                 let bak = path.with_extension("json.bak");
                 if bak.exists()
-                    && let Ok(idx) = parse(&bak) {
-                        let _ = fs::copy(&bak, &path);
-                        return Ok(idx);
-                    }
+                    && let Ok(idx) = parse(&bak)
+                {
+                    let _ = fs::copy(&bak, &path);
+                    return Ok(idx);
+                }
                 Err(err)
             }
         }
@@ -376,8 +379,7 @@ impl DocStore {
         {
             return Err(AppError::NodeNotFound(format!("目录 {fid}")));
         }
-        let target_position =
-            position.unwrap_or_else(|| top_position(&idx, folder_id.as_deref()));
+        let target_position = position.unwrap_or_else(|| top_position(&idx, folder_id.as_deref()));
         let doc = idx
             .documents
             .iter_mut()
@@ -414,8 +416,7 @@ impl DocStore {
                 return Err(AppError::CyclicMove);
             }
         }
-        let target_position =
-            position.unwrap_or_else(|| top_position(&idx, parent_id.as_deref()));
+        let target_position = position.unwrap_or_else(|| top_position(&idx, parent_id.as_deref()));
         let folder = idx
             .folders
             .iter_mut()
@@ -971,10 +972,11 @@ mod tests {
         assert!(store.db_path(&doc.id).exists());
         let restored = idx.documents.iter().find(|d| d.id == doc.id).unwrap();
         assert_eq!(restored.folder_id.as_deref(), Some(q4.id.as_str()));
-        assert!(idx
-            .folders
-            .iter()
-            .any(|f| f.id == q4.id && f.parent_id.as_deref() == Some(work.id.as_str())));
+        assert!(
+            idx.folders
+                .iter()
+                .any(|f| f.id == q4.id && f.parent_id.as_deref() == Some(work.id.as_str()))
+        );
 
         // 彻底删除目录：同理按整棵目录清理
         store.delete_folder(&work.id).unwrap();
@@ -1103,7 +1105,10 @@ mod tests {
             .set_prompt_constraints("\r\n- 先跑现有测试  \r\n\r\n* 不改依赖\r\n")
             .unwrap();
         let reopened = DocStore::new(dir.clone());
-        assert_eq!(reopened.prompt_constraints().unwrap(), "- 先跑现有测试\n* 不改依赖");
+        assert_eq!(
+            reopened.prompt_constraints().unwrap(),
+            "- 先跑现有测试\n* 不改依赖"
+        );
 
         // 空文本 = 恢复默认：约束段永远存在。
         assert_eq!(
@@ -1130,7 +1135,10 @@ mod tests {
         fs::write(dir.join("documents.json"), raw).unwrap();
         let idx = store.load_index().unwrap();
         assert_eq!(idx.trash_retention_days, 12, "旧字段照常读取");
-        assert_eq!(idx.prompt_constraints, crate::agents::DEFAULT_PROMPT_CONSTRAINTS);
+        assert_eq!(
+            idx.prompt_constraints,
+            crate::agents::DEFAULT_PROMPT_CONSTRAINTS
+        );
         cleanup(&dir);
     }
 
@@ -1145,7 +1153,10 @@ mod tests {
         let idx = store.load_index().unwrap();
         let first_now = idx.documents.iter().find(|d| d.id == first.id).unwrap();
         let second_now = idx.documents.iter().find(|d| d.id == second.id).unwrap();
-        assert!(second_now.position < first_now.position, "新文档应排在最上面");
+        assert!(
+            second_now.position < first_now.position,
+            "新文档应排在最上面"
+        );
         let folder_now = idx.folders.iter().find(|f| f.id == folder.id).unwrap();
         assert!(
             folder_now.position < second_now.position,
@@ -1172,9 +1183,7 @@ mod tests {
             .map(|d| d.position)
             .fold(f64::NEG_INFINITY, f64::max)
             + POSITION_STEP;
-        store
-            .move_document(&doc_b.id, None, Some(bottom))
-            .unwrap();
+        store.move_document(&doc_b.id, None, Some(bottom)).unwrap();
         store.move_folder(&folder.id, None, Some(0.0)).unwrap();
 
         let idx = store.load_index().unwrap();

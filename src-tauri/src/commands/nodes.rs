@@ -8,13 +8,13 @@ use std::collections::HashSet;
 
 use tauri::{AppHandle, Emitter, State};
 
+use crate::AppState;
 use crate::clipboard::{self, ClipboardInfo, CutResult};
-use crate::db::{exec, queries, runs, Db};
+use crate::db::{Db, exec, queries, runs};
 use crate::error::{AppError, AppResult};
 use crate::history;
 use crate::model::{Affected, CreateResult, ExecState, Node, NodeStatus, PasteResult};
 use crate::propagate;
-use crate::AppState;
 
 fn now() -> String {
     chrono::Utc::now().to_rfc3339()
@@ -590,8 +590,14 @@ mod tests {
         assert_eq!(status(&db, &root), NodeStatus::Pending, "A 仍 pending");
 
         let mut history = crate::history::History::new();
-        let (clip, affected) =
-            cut_in_db(&mut db, std::slice::from_ref(&a), "doc", "文档", &mut history).unwrap();
+        let (clip, affected) = cut_in_db(
+            &mut db,
+            std::slice::from_ref(&a),
+            "doc",
+            "文档",
+            &mut history,
+        )
+        .unwrap();
         assert_eq!(clip.info.node_count, 1);
         assert_eq!(clip.info.total_count, 2);
         assert_eq!(clip.info.summary, "A");
@@ -601,17 +607,21 @@ mod tests {
             Err(AppError::NodeNotFound(_))
         ));
         assert_eq!(queries::all_nodes(&db.conn).unwrap().len(), 2, "只剩根与 C");
-        assert_eq!(status(&db, &root), NodeStatus::Done, "A 删除后只剩 done 的 C");
+        assert_eq!(
+            status(&db, &root),
+            NodeStatus::Done,
+            "A 删除后只剩 done 的 C"
+        );
         assert_eq!(affected.removed.len(), 2);
-        assert!(affected
-            .upserted
-            .iter()
-            .any(|n| n.id == root && n.status == NodeStatus::Done));
+        assert!(
+            affected
+                .upserted
+                .iter()
+                .any(|n| n.id == root && n.status == NodeStatus::Done)
+        );
 
         let tx = db.conn.unchecked_transaction().unwrap();
-        let patch = crate::history::undo(&tx, &mut history)
-            .unwrap()
-            .unwrap();
+        let patch = crate::history::undo(&tx, &mut history).unwrap().unwrap();
         tx.commit().unwrap();
         assert!(patch.removed.is_empty());
         assert_eq!(queries::all_nodes(&db.conn).unwrap().len(), 4);
@@ -623,7 +633,11 @@ mod tests {
         let tx = db.conn.unchecked_transaction().unwrap();
         crate::history::redo(&tx, &mut history).unwrap().unwrap();
         tx.commit().unwrap();
-        assert_eq!(queries::all_nodes(&db.conn).unwrap().len(), 2, "重做再次删除子树");
+        assert_eq!(
+            queries::all_nodes(&db.conn).unwrap().len(),
+            2,
+            "重做再次删除子树"
+        );
         assert_eq!(status(&db, &root), NodeStatus::Done);
         assert!(matches!(
             queries::get_node(&db.conn, &a),
@@ -642,9 +656,14 @@ mod tests {
         let d = create(&mut db, Some(&root), "D");
 
         let mut history = crate::history::History::new();
-        let (clip, affected) =
-            cut_in_db(&mut db, &[a.clone(), b.clone(), c.clone()], "doc", "文档", &mut history)
-                .unwrap();
+        let (clip, affected) = cut_in_db(
+            &mut db,
+            &[a.clone(), b.clone(), c.clone()],
+            "doc",
+            "文档",
+            &mut history,
+        )
+        .unwrap();
         assert_eq!(clip.info.node_count, 2, "顶层 A + C");
         assert_eq!(clip.info.total_count, 3, "A、B、C");
         assert_eq!(clip.info.summary, "A 等 2 项");
@@ -663,7 +682,10 @@ mod tests {
         tx.commit().unwrap();
         assert_eq!(queries::all_nodes(&db.conn).unwrap().len(), 5);
         assert_eq!(
-            queries::get_node(&db.conn, &b).unwrap().parent_id.as_deref(),
+            queries::get_node(&db.conn, &b)
+                .unwrap()
+                .parent_id
+                .as_deref(),
             Some(a.as_str())
         );
     }

@@ -72,10 +72,7 @@ impl RuntimeState {
 
     /// 本次运行中服务是否真正在监听（用户开关打开且绑定成功）。
     pub fn running(&self) -> bool {
-        self.server
-            .lock()
-            .expect("server mutex poisoned")
-            .is_some()
+        self.server.lock().expect("server mutex poisoned").is_some()
     }
 
     pub fn register(&self, run_id: &str, doc_path: PathBuf) {
@@ -240,8 +237,8 @@ fn bind_server_waiting(port: u16, timeout: Duration) -> Option<tiny_http::Server
 }
 
 fn write_mcp_json(path: &PathBuf, file: &McpFile) -> AppResult<()> {
-    let body = serde_json::to_vec_pretty(file)
-        .map_err(|e| AppError::Io(std::io::Error::other(e)))?;
+    let body =
+        serde_json::to_vec_pretty(file).map_err(|e| AppError::Io(std::io::Error::other(e)))?;
     std::fs::write(path, body)?;
     Ok(())
 }
@@ -249,9 +246,8 @@ fn write_mcp_json(path: &PathBuf, file: &McpFile) -> AppResult<()> {
 /// 读取 mcp.json；不存在时创建一份（固定端口 + 新 token）。
 fn read_mcp_file(path: &PathBuf) -> AppResult<McpFile> {
     let file: McpFile = match std::fs::read(path) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| {
-            AppError::Io(std::io::Error::other(format!("mcp.json 损坏: {e}")))
-        })?,
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map_err(|e| AppError::Io(std::io::Error::other(format!("mcp.json 损坏: {e}"))))?,
         Err(_) => McpFile {
             port: DEFAULT_MCP_PORT,
             token: new_token(),
@@ -333,7 +329,11 @@ fn serve(server: Arc<tiny_http::Server>, app: AppHandle, state: Arc<RuntimeState
             continue;
         }
 
-        let doc_by_run = state.doc_by_run.lock().expect("runtime map poisoned").clone();
+        let doc_by_run = state
+            .doc_by_run
+            .lock()
+            .expect("runtime map poisoned")
+            .clone();
         let ctx = mcp::McpCtx {
             doc_by_run: &doc_by_run,
             config_agent,

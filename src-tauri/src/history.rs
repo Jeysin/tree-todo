@@ -171,8 +171,7 @@ mod tests {
         let before = queries::ancestors(&tx, parent).unwrap();
         let mut new_id = String::new();
         run_with_history(&tx, before, h, |tx| {
-            let (id, mut upserted) =
-                propagate::create_node_at(tx, parent, content, None).unwrap();
+            let (id, mut upserted) = propagate::create_node_at(tx, parent, content, None).unwrap();
             new_id = id.clone();
             upserted.push(queries::get_node(tx, &id).unwrap());
             Ok(Affected {
@@ -264,7 +263,11 @@ mod tests {
 
         undo(&db, &mut h);
         for id in [&a, &b, &c] {
-            assert_eq!(status(&db, id), NodeStatus::Pending, "撤销后整棵子树回退 pending");
+            assert_eq!(
+                status(&db, id),
+                NodeStatus::Pending,
+                "撤销后整棵子树回退 pending"
+            );
         }
 
         redo(&db, &mut h);

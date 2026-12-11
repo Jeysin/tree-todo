@@ -482,16 +482,18 @@ fn default_mcp_enabled() -> bool {
 impl From<&Node> for ImportNode {
     fn from(n: &Node) -> Self {
         let execution = n.execution.as_ref().and_then(|e| {
-            matches!(e.state, ExecState::AwaitingReview | ExecState::Failed).then(|| ImportExecution {
-                state: e.state.as_str().to_string(),
-                agent_name: Some(e.agent_name.clone()),
-                model: e.detail.model.clone(),
-                started_at: Some(e.started_at.clone()),
-                finished_at: e.finished_at.clone(),
-                duration_ms: e.duration_ms,
-                reported: e.detail.reported.clone(),
-                needs_confirmation: e.needs_confirmation,
-                summary: e.detail.summary.clone(),
+            matches!(e.state, ExecState::AwaitingReview | ExecState::Failed).then(|| {
+                ImportExecution {
+                    state: e.state.as_str().to_string(),
+                    agent_name: Some(e.agent_name.clone()),
+                    model: e.detail.model.clone(),
+                    started_at: Some(e.started_at.clone()),
+                    finished_at: e.finished_at.clone(),
+                    duration_ms: e.duration_ms,
+                    reported: e.detail.reported.clone(),
+                    needs_confirmation: e.needs_confirmation,
+                    summary: e.detail.summary.clone(),
+                }
             })
         });
         ImportNode {

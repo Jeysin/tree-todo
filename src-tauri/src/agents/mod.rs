@@ -5,9 +5,9 @@
 //!
 //! push 方向（Agent 探测 / CLI 派发 / 流解析）已在 v2 整体移除，见 docs/06 §8。
 
-pub mod mcp;
 #[cfg(test)]
 mod agent_tests;
+pub mod mcp;
 #[cfg(test)]
 mod mcp_tests;
 
@@ -84,7 +84,11 @@ fn ancestor_path(node: &Node, all: &HashMap<String, Node>) -> String {
     let mut cur = node.parent_id.clone();
     while let Some(id) = cur {
         let Some(n) = all.get(&id) else { break };
-        parts.push(if n.content.trim().is_empty() { "未命名".to_string() } else { n.content.clone() });
+        parts.push(if n.content.trim().is_empty() {
+            "未命名".to_string()
+        } else {
+            n.content.clone()
+        });
         cur = n.parent_id.clone();
     }
     parts.reverse();
@@ -135,7 +139,11 @@ fn preorder_index(all: &HashMap<String, Node>) -> HashMap<String, usize> {
 }
 
 /// 是否存在被选中的祖先（`selected` 只含 id）。
-fn has_selected_ancestor(node: &Node, selected: &HashSet<String>, all: &HashMap<String, Node>) -> bool {
+fn has_selected_ancestor(
+    node: &Node,
+    selected: &HashSet<String>,
+    all: &HashMap<String, Node>,
+) -> bool {
     let mut cur = node.parent_id.as_deref();
     while let Some(pid) = cur {
         if selected.contains(pid) {
@@ -212,7 +220,11 @@ fn constraint_line(raw: &str) -> Option<&str> {
 /// 渲染「约束」段：文本为空时回落到内置默认——约束段永远存在，
 /// 自定义的只是内容，不是「有没有」。
 fn constraints_section(raw: &str) -> String {
-    let text = if raw.trim().is_empty() { DEFAULT_PROMPT_CONSTRAINTS } else { raw };
+    let text = if raw.trim().is_empty() {
+        DEFAULT_PROMPT_CONSTRAINTS
+    } else {
+        raw
+    };
     let mut out = String::from("\n## 约束\n");
     for line in text.lines() {
         if let Some(line) = constraint_line(line) {
@@ -326,7 +338,9 @@ fn receipt_section(opts: &PromptOptions<'_>) -> String {
     out.push_str(&format!(
         "   `{{\"run_id\":\"{run_id}\",\"agent_name\":\"<你当前所在产品的名称>\"}}`\n"
     ));
-    out.push_str("   ——`agent_name` 必须填写你自己所属的产品名称，不要留空、不要照抄模板里的占位符。\n");
+    out.push_str(
+        "   ——`agent_name` 必须填写你自己所属的产品名称，不要留空、不要照抄模板里的占位符。\n",
+    );
     out.push_str("   ——任务将标记为「执行中」并开始计时。\n");
     out.push_str("2. **全部完成后**，调用 MCP 工具 `tree_todo_complete_tasks`：\n");
     out.push_str(&format!(

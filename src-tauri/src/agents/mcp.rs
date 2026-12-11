@@ -13,7 +13,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::db::{exec, runs};
 use crate::model::RunStatus;
@@ -96,12 +96,7 @@ fn initialize(params: &Value) -> Value {
         .and_then(Value::as_str)
         .unwrap_or(PROTOCOL_VERSION);
     // 客户端版本在支持列表内就原样回显，否则回落到我们实现的版本。
-    let supported = [
-        "2025-03-26",
-        "2025-06-18",
-        "2025-11-25",
-        "2026-07-28",
-    ];
+    let supported = ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"];
     let version = if supported.contains(&requested) {
         requested
     } else {
@@ -155,7 +150,11 @@ fn tool_defs() -> Value {
     ])
 }
 
-fn tools_call(params: &Value, ctx: &McpCtx<'_>, on_status: &dyn Fn(&str)) -> Result<Value, (i64, String)> {
+fn tools_call(
+    params: &Value,
+    ctx: &McpCtx<'_>,
+    on_status: &dyn Fn(&str),
+) -> Result<Value, (i64, String)> {
     let name = params
         .get("name")
         .and_then(Value::as_str)
@@ -163,15 +162,16 @@ fn tools_call(params: &Value, ctx: &McpCtx<'_>, on_status: &dyn Fn(&str)) -> Res
     let args = params.get("arguments").cloned().unwrap_or(json!({}));
     match name {
         "tree_todo_start" => {
-            let run_id = str_arg(&args, "run_id")
-                .ok_or((-32602, "missing run_id".into()))?;
+            let run_id = str_arg(&args, "run_id").ok_or((-32602, "missing run_id".into()))?;
             let reported = str_arg(&args, "agent_name");
             Ok(tool_start(&run_id, reported, ctx, on_status))
         }
         "tree_todo_complete_tasks" => {
-            let run_id = str_arg(&args, "run_id")
-                .ok_or((-32602, "missing run_id".into()))?;
-            let tasks = args.get("tasks").and_then(Value::as_array).cloned()
+            let run_id = str_arg(&args, "run_id").ok_or((-32602, "missing run_id".into()))?;
+            let tasks = args
+                .get("tasks")
+                .and_then(Value::as_array)
+                .cloned()
                 .ok_or((-32602, "missing tasks".into()))?;
             let summary = str_arg(&args, "summary");
             Ok(tool_complete(&run_id, &tasks, summary, ctx, on_status))
@@ -193,11 +193,9 @@ fn tool_text(text: &str, is_error: bool) -> Value {
 }
 
 fn open_doc(ctx: &McpCtx<'_>, run_id: &str) -> Result<rusqlite::Connection, String> {
-    let path = ctx
-        .doc_by_run
-        .get(run_id)
-        .cloned()
-        .ok_or_else(|| format!("未知运行 ID：{run_id}（tree-todo 可能已重启，请重新复制带回执的 Prompt）"))?;
+    let path = ctx.doc_by_run.get(run_id).cloned().ok_or_else(|| {
+        format!("未知运行 ID：{run_id}（tree-todo 可能已重启，请重新复制带回执的 Prompt）")
+    })?;
     let conn = rusqlite::Connection::open(&path).map_err(|e| format!("打开文档库失败: {e}"))?;
     let _ = conn.busy_timeout(std::time::Duration::from_secs(5));
     Ok(conn)
@@ -228,7 +226,10 @@ fn tool_start(
         }
         RunStatus::Dispatched | RunStatus::Queued => {}
         _ => {
-            return tool_text(&format!("该运行已收口（{}），不能开始", run.status.as_str()), true);
+            return tool_text(
+                &format!("该运行已收口（{}），不能开始", run.status.as_str()),
+                true,
+            );
         }
     }
 
@@ -378,7 +379,10 @@ fn tool_complete(
         "回执已记录：全部节点未完成，运行标记为失败。".to_string()
     };
     if !rejected.is_empty() {
-        text.push_str(&format!("\n以下节点不属于本次运行，已拒绝：{}", rejected.join(", ")));
+        text.push_str(&format!(
+            "\n以下节点不属于本次运行，已拒绝：{}",
+            rejected.join(", ")
+        ));
     }
     tool_text(&text, false)
 }

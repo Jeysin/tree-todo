@@ -6,7 +6,7 @@
 //! - 本模块为纯领域逻辑，不依赖任何 Tauri 类型，可独立单元测试。
 
 use chrono::Utc;
-use rusqlite::{params, Transaction};
+use rusqlite::{Transaction, params};
 
 use crate::db::queries;
 use crate::error::{AppError, AppResult};
@@ -291,7 +291,11 @@ mod tests {
 
         let new_child = create(&db, Some(&ids[0]), "新增事项");
         assert_eq!(status(&db, &new_child), NodeStatus::Pending);
-        assert_eq!(status(&db, &ids[0]), NodeStatus::Pending, "CC1：父必须回退 pending");
+        assert_eq!(
+            status(&db, &ids[0]),
+            NodeStatus::Pending,
+            "CC1：父必须回退 pending"
+        );
         assert_eq!(status(&db, &ids[1]), NodeStatus::Done, "兄弟 B 保持 done");
     }
 
@@ -328,7 +332,11 @@ mod tests {
         for id in [&b, &c, &d] {
             assert_eq!(status(&db, id), NodeStatus::Pending, "子树应整体重开");
         }
-        assert_eq!(status(&db, &a), NodeStatus::Pending, "A 因存在 pending 子节点回退");
+        assert_eq!(
+            status(&db, &a),
+            NodeStatus::Pending,
+            "A 因存在 pending 子节点回退"
+        );
     }
 
     /// CC7 + M1：兄弟节点部分完成，父保持 pending；取消完成单个叶子向上传播回退。
@@ -339,7 +347,11 @@ mod tests {
         let a = create(&db, Some(&p), "A");
         let b = create(&db, Some(&p), "B");
         complete(&db, &a);
-        assert_eq!(status(&db, &p), NodeStatus::Pending, "CC7：B 未完成时 P 保持 pending");
+        assert_eq!(
+            status(&db, &p),
+            NodeStatus::Pending,
+            "CC7：B 未完成时 P 保持 pending"
+        );
 
         complete(&db, &b);
         assert_eq!(status(&db, &p), NodeStatus::Done);
@@ -379,7 +391,11 @@ mod tests {
         assert_eq!(status(&db, &p), NodeStatus::Pending);
 
         delete(&db, &pending_child);
-        assert_eq!(status(&db, &p), NodeStatus::Done, "CC5：唯一 pending 子被删后父自动完成");
+        assert_eq!(
+            status(&db, &p),
+            NodeStatus::Done,
+            "CC5：唯一 pending 子被删后父自动完成"
+        );
     }
 
     /// D1：删除节点级联删除子孙，且 removed 包含全部被删 id。
@@ -395,7 +411,10 @@ mod tests {
         assert_eq!(removed.len(), 2, "B 和 C 都应被级联删除");
         assert!(removed.contains(&b) && removed.contains(&c));
         for id in &removed {
-            assert!(queries::get_node(&db.conn, id).is_err(), "已删除节点不可再查询");
+            assert!(
+                queries::get_node(&db.conn, id).is_err(),
+                "已删除节点不可再查询"
+            );
         }
         assert!(queries::get_node(&db.conn, &d).is_ok(), "D 不受影响");
         assert_eq!(status(&db, &a), NodeStatus::Pending);
@@ -447,7 +466,10 @@ mod tests {
         let pa = queries::get_node(&db.conn, &a).unwrap().position;
         let pb = queries::get_node(&db.conn, &b).unwrap().position;
         let pc = queries::get_node(&db.conn, &c).unwrap().position;
-        assert!(pa < pb && pb < pc, "同级 position 应递增：{pa} < {pb} < {pc}");
+        assert!(
+            pa < pb && pb < pc,
+            "同级 position 应递增：{pa} < {pb} < {pc}"
+        );
     }
 
     /// 大子树冒烟：2041 节点上级联完成 / 级联取消的耗时与正确性（docs/02 §2.5 性能要求）。
@@ -476,14 +498,29 @@ mod tests {
         uncomplete(&db, &leaf_ids[1234]); // M3：单叶子重开 → 沿祖先链向上传播
         let dur_uncomplete = t1.elapsed();
         assert_eq!(status(&db, &leaf_ids[1234]), NodeStatus::Pending);
-        assert_eq!(status(&db, &root), NodeStatus::Pending, "重开一个叶子 → 根回退 pending");
+        assert_eq!(
+            status(&db, &root),
+            NodeStatus::Pending,
+            "重开一个叶子 → 根回退 pending"
+        );
 
         // in-memory + 机械盘机器，宽限阈值防抖动
-        assert!(dur_complete.as_secs_f64() < 5.0, "级联完成耗时异常: {dur_complete:?}");
-        assert!(dur_uncomplete.as_secs_f64() < 1.0, "向上传播耗时异常: {dur_uncomplete:?}");
+        assert!(
+            dur_complete.as_secs_f64() < 5.0,
+            "级联完成耗时异常: {dur_complete:?}"
+        );
+        assert!(
+            dur_uncomplete.as_secs_f64() < 1.0,
+            "向上传播耗时异常: {dur_uncomplete:?}"
+        );
     }
 
-    fn move_op(db: &Db, id: &str, parent: Option<&str>, position: Option<f64>) -> AppResult<Vec<Node>> {
+    fn move_op(
+        db: &Db,
+        id: &str,
+        parent: Option<&str>,
+        position: Option<f64>,
+    ) -> AppResult<Vec<Node>> {
         let tx = db.conn.unchecked_transaction().unwrap();
         let r = super::move_node(&tx, id, parent, position);
         if r.is_ok() {
@@ -512,12 +549,26 @@ mod tests {
         // 把 B 从 A 移到 C 下
         move_op(&db, &b, Some(&c), None).unwrap();
         assert_eq!(
-            queries::get_node(&db.conn, &b).unwrap().parent_id.as_deref(),
+            queries::get_node(&db.conn, &b)
+                .unwrap()
+                .parent_id
+                .as_deref(),
             Some(c.as_str())
         );
-        assert_eq!(status(&db, &a), NodeStatus::Done, "A 叶子化保持原状态（CC4）");
-        assert_eq!(status(&db, &c), NodeStatus::Pending, "C 有 pending 子 D 仍为 pending");
-        assert!(!queries::get_node(&db.conn, &c).unwrap().collapsed, "新父应自动展开");
+        assert_eq!(
+            status(&db, &a),
+            NodeStatus::Done,
+            "A 叶子化保持原状态（CC4）"
+        );
+        assert_eq!(
+            status(&db, &c),
+            NodeStatus::Pending,
+            "C 有 pending 子 D 仍为 pending"
+        );
+        assert!(
+            !queries::get_node(&db.conn, &c).unwrap().collapsed,
+            "新父应自动展开"
+        );
 
         // 再把 D 完成：C 的子为 B(done) + D(done) → C 自动 done
         complete(&db, &d);
@@ -530,7 +581,10 @@ mod tests {
         let db = db();
         let ids = chain(&db, None, &["A", "B", "C"]); // A→B→C
         let err = move_op(&db, &ids[0], Some(&ids[2]), None);
-        assert!(matches!(err, Err(AppError::CyclicMove)), "应返回 CyclicMove: {err:?}");
+        assert!(
+            matches!(err, Err(AppError::CyclicMove)),
+            "应返回 CyclicMove: {err:?}"
+        );
         // 移动到自身也被拒绝
         let err2 = move_op(&db, &ids[1], Some(&ids[1]), None);
         assert!(matches!(err2, Err(AppError::CyclicMove)));
@@ -555,19 +609,35 @@ mod tests {
         let db = db();
         let a = create(&db, None, "A");
         let b = create(&db, Some(&a), "B");
-        assert!(queries::get_node(&db.conn, &b).unwrap().completed_at.is_none());
+        assert!(
+            queries::get_node(&db.conn, &b)
+                .unwrap()
+                .completed_at
+                .is_none()
+        );
 
         complete(&db, &b); // 叶子完成
         let nb = queries::get_node(&db.conn, &b).unwrap();
         assert!(nb.completed_at.is_some(), "done 应有 completed_at");
         let na = queries::get_node(&db.conn, &a).unwrap();
-        assert!(na.completed_at.is_some(), "自动完成的父节点也应有 completed_at");
+        assert!(
+            na.completed_at.is_some(),
+            "自动完成的父节点也应有 completed_at"
+        );
 
         uncomplete(&db, &b);
         assert!(
-            queries::get_node(&db.conn, &b).unwrap().completed_at.is_none(),
+            queries::get_node(&db.conn, &b)
+                .unwrap()
+                .completed_at
+                .is_none(),
             "cancelled 应清除 completed_at"
         );
-        assert!(queries::get_node(&db.conn, &a).unwrap().completed_at.is_none());
+        assert!(
+            queries::get_node(&db.conn, &a)
+                .unwrap()
+                .completed_at
+                .is_none()
+        );
     }
 }

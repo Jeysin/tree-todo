@@ -6,10 +6,10 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
-use super::mcp::{handle, McpCtx};
-use crate::db::{queries, runs, Db};
+use super::mcp::{McpCtx, handle};
+use crate::db::{Db, queries, runs};
 use crate::model::{ExecState, NodeStatus, RunStatus};
 
 /// 测试夹具：临时目录里的一个真实文档库 + 一个已复制（dispatched）的 run。
@@ -87,7 +87,10 @@ fn parse(resp: &Option<String>) -> Value {
 }
 
 fn tool_text(v: &Value) -> String {
-    v["result"]["content"][0]["text"].as_str().unwrap_or_default().to_string()
+    v["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string()
 }
 
 fn is_tool_error(v: &Value) -> bool {
@@ -96,7 +99,8 @@ fn is_tool_error(v: &Value) -> bool {
 
 fn open_conn(fx: &Fixture) -> rusqlite::Connection {
     let conn = rusqlite::Connection::open(&fx.db_path).unwrap();
-    conn.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+    conn.busy_timeout(std::time::Duration::from_secs(5))
+        .unwrap();
     conn
 }
 
@@ -133,7 +137,10 @@ fn initialize_and_tools_list() {
         // 工具描述不得用具体产品名做示例：模型会照抄，回执里就会出现错误的 Agent 名。
         let defs = list["result"]["tools"].to_string();
         for name in ["Trae", "Claude Code", "Codex"] {
-            assert!(!defs.contains(name), "工具描述不得出现具体产品名示例：{name}");
+            assert!(
+                !defs.contains(name),
+                "工具描述不得出现具体产品名示例：{name}"
+            );
         }
         // 红线（D17）：工具集里不得有验收 / 勾选类工具。
         for n in &names {
@@ -182,7 +189,11 @@ fn two_phase_receipt_full_flow() {
     });
     assert!(!is_tool_error(&complete), "{}", tool_text(&complete));
     let node = node_of(&fx);
-    assert_eq!(node.status, NodeStatus::Pending, "红线：complete 不得写主状态");
+    assert_eq!(
+        node.status,
+        NodeStatus::Pending,
+        "红线：complete 不得写主状态"
+    );
     let exec = node.execution.expect("complete 后节点应为待验收");
     assert_eq!(exec.state, ExecState::AwaitingReview);
     assert!(exec.duration_ms.is_some(), "running→complete 应记录时长");
@@ -207,7 +218,13 @@ fn two_phase_receipt_full_flow() {
     {
         let mut conn = open_conn(&fx);
         let tx = conn.transaction().unwrap();
-        runs::set_review(&tx, &fx.run_id, std::slice::from_ref(&fx.node_id), "accepted").unwrap();
+        runs::set_review(
+            &tx,
+            &fx.run_id,
+            std::slice::from_ref(&fx.node_id),
+            "accepted",
+        )
+        .unwrap();
         runs::maybe_mark_reviewed(&tx, &fx.run_id).unwrap();
         tx.commit().unwrap();
     }
@@ -326,8 +343,9 @@ fn unknown_run_and_protocol_errors() {
     assert_eq!(bad["error"]["code"].as_i64(), Some(-32601));
 
     // 解析失败 → -32700。
-    let broken =
-        with_ctx(&fx, None::<&str>, |ctx, noop| parse(&handle("{not json", ctx, noop)));
+    let broken = with_ctx(&fx, None::<&str>, |ctx, noop| {
+        parse(&handle("{not json", ctx, noop))
+    });
     assert_eq!(broken["error"]["code"].as_i64(), Some(-32700));
 }
 

@@ -1,7 +1,7 @@
 //! 运行账本（docs/06 §7.2）：runs / run_nodes 的读写。
 //! 与 nodes 同库，所有状态变更由命令层在同一事务内协调 exec::sync_run。
 
-use rusqlite::{params, Connection, OptionalExtension, Transaction};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use super::exec;
 use crate::error::{AppError, AppResult};
@@ -228,11 +228,7 @@ pub struct StatusUpdate<'a> {
     pub duration_ms: Option<i64>,
 }
 
-pub fn set_status(
-    tx: &Transaction<'_>,
-    id: &str,
-    update: StatusUpdate<'_>,
-) -> AppResult<()> {
+pub fn set_status(tx: &Transaction<'_>, id: &str, update: StatusUpdate<'_>) -> AppResult<()> {
     tx.execute(
         "UPDATE runs SET status = ?2, exit_code = ?3, error = ?4, needs_confirmation = ?5,
                         finished_at = COALESCE(?6, finished_at), duration_ms = COALESCE(?7, duration_ms)
@@ -392,7 +388,7 @@ pub fn active_runs(conn: &Connection) -> AppResult<Vec<Run>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::{exec, queries, Db};
+    use crate::db::{Db, exec, queries};
     use crate::model::{ExecState, NodeStatus};
 
     fn seed(db: &mut Db) -> String {
@@ -436,7 +432,12 @@ mod tests {
 
         // 回执：只写 run_nodes + exec，不改主状态
         let tx = db.conn.transaction().unwrap();
-        update_report(&tx, "run_test", &[(node_id.clone(), "done".into(), Some("ok".into()))]).unwrap();
+        update_report(
+            &tx,
+            "run_test",
+            &[(node_id.clone(), "done".into(), Some("ok".into()))],
+        )
+        .unwrap();
         set_status(
             &tx,
             "run_test",
@@ -470,7 +471,10 @@ mod tests {
         let n = queries::get_node(&db.conn, &node_id).unwrap();
         assert_eq!(n.status, NodeStatus::Done);
         assert!(n.execution.is_none());
-        assert_eq!(get_run(&db.conn, "run_test").unwrap().status, RunStatus::Reviewed);
+        assert_eq!(
+            get_run(&db.conn, "run_test").unwrap().status,
+            RunStatus::Reviewed
+        );
     }
 
     #[test]
@@ -494,7 +498,8 @@ mod tests {
 
         // Agent start 后节点挂 running → 仍可复用，且不再被收口
         let tx = db.conn.transaction().unwrap();
-        tx.execute("UPDATE runs SET status = 'running' WHERE id = 'run_a'", []).unwrap();
+        tx.execute("UPDATE runs SET status = 'running' WHERE id = 'run_a'", [])
+            .unwrap();
         exec::sync_run(&tx, "run_a").unwrap();
         tx.commit().unwrap();
 
@@ -507,7 +512,10 @@ mod tests {
         let superseded = supersede_idle_runs(&tx, std::slice::from_ref(&node_id), None).unwrap();
         tx.commit().unwrap();
         assert!(superseded.is_empty(), "执行中的 run 不得被复制收口");
-        assert_eq!(get_run(&db.conn, "run_a").unwrap().status, RunStatus::Running);
+        assert_eq!(
+            get_run(&db.conn, "run_a").unwrap().status,
+            RunStatus::Running
+        );
         let exec_now = queries::get_node(&db.conn, &node_id).unwrap().execution;
         assert_eq!(
             exec_now.map(|e| e.state),
@@ -523,17 +531,26 @@ mod tests {
         let run = new_dispatched_run("run_r", "prompt", "copy");
         let tx = db.conn.transaction().unwrap();
         insert_run(&tx, &run, std::slice::from_ref(&node_id)).unwrap();
-        tx.execute("UPDATE runs SET status = 'awaiting_review' WHERE id = 'run_r'", []).unwrap();
+        tx.execute(
+            "UPDATE runs SET status = 'awaiting_review' WHERE id = 'run_r'",
+            [],
+        )
+        .unwrap();
         exec::sync_run(&tx, "run_r").unwrap();
         tx.commit().unwrap();
         assert_eq!(
-            queries::get_node(&db.conn, &node_id).unwrap().execution.map(|e| e.state),
+            queries::get_node(&db.conn, &node_id)
+                .unwrap()
+                .execution
+                .map(|e| e.state),
             Some(ExecState::AwaitingReview)
         );
 
         // 回执已定稿 → 不复用（复用会让 Agent 的 start / complete 全被拒）
         assert!(
-            find_reusable_by_nodes(&db.conn, std::slice::from_ref(&node_id)).unwrap().is_none(),
+            find_reusable_by_nodes(&db.conn, std::slice::from_ref(&node_id))
+                .unwrap()
+                .is_none(),
             "awaiting_review 不可复用"
         );
 
@@ -542,8 +559,16 @@ mod tests {
         let superseded = supersede_idle_runs(&tx, std::slice::from_ref(&node_id), None).unwrap();
         tx.commit().unwrap();
         assert_eq!(superseded, vec!["run_r".to_string()]);
-        assert_eq!(get_run(&db.conn, "run_r").unwrap().status, RunStatus::Cancelled);
-        assert!(queries::get_node(&db.conn, &node_id).unwrap().execution.is_none());
+        assert_eq!(
+            get_run(&db.conn, "run_r").unwrap().status,
+            RunStatus::Cancelled
+        );
+        assert!(
+            queries::get_node(&db.conn, &node_id)
+                .unwrap()
+                .execution
+                .is_none()
+        );
     }
 
     #[test]
@@ -558,9 +583,17 @@ mod tests {
             tx.commit().unwrap();
         }
         let tx = db.conn.transaction().unwrap();
-        tx.execute("UPDATE runs SET status = 'awaiting_review' WHERE id = 'run_old'", []).unwrap();
+        tx.execute(
+            "UPDATE runs SET status = 'awaiting_review' WHERE id = 'run_old'",
+            [],
+        )
+        .unwrap();
         exec::sync_run(&tx, "run_old").unwrap();
-        tx.execute("UPDATE runs SET status = 'running' WHERE id = 'run_new'", []).unwrap();
+        tx.execute(
+            "UPDATE runs SET status = 'running' WHERE id = 'run_new'",
+            [],
+        )
+        .unwrap();
         exec::sync_run(&tx, "run_new").unwrap();
         tx.commit().unwrap();
 
@@ -589,7 +622,13 @@ mod tests {
         }
         let cutoff = "2021-01-01T00:00:00Z";
         assert_eq!(expire_dispatched(&db.conn, cutoff).unwrap(), 1);
-        assert_eq!(get_run(&db.conn, "run_old").unwrap().status, RunStatus::Cancelled);
-        assert_eq!(get_run(&db.conn, "run_new").unwrap().status, RunStatus::Dispatched);
+        assert_eq!(
+            get_run(&db.conn, "run_old").unwrap().status,
+            RunStatus::Cancelled
+        );
+        assert_eq!(
+            get_run(&db.conn, "run_new").unwrap().status,
+            RunStatus::Dispatched
+        );
     }
 }

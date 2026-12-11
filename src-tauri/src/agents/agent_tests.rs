@@ -3,8 +3,8 @@
 use std::collections::HashMap;
 
 use super::{
-    build_prompt, normalize_selection, test_node, PromptOptions, PromptVariant,
-    DEFAULT_PROMPT_CONSTRAINTS,
+    DEFAULT_PROMPT_CONSTRAINTS, PromptOptions, PromptVariant, build_prompt, normalize_selection,
+    test_node,
 };
 use crate::model::{ExecState, Node, NodeExecution, NodeStatus};
 
@@ -20,7 +20,12 @@ impl Fixture {
         self.prompt_with(run_id, variant, DEFAULT_PROMPT_CONSTRAINTS)
     }
 
-    fn prompt_with(&self, run_id: Option<&str>, variant: PromptVariant, constraints: &str) -> String {
+    fn prompt_with(
+        &self,
+        run_id: Option<&str>,
+        variant: PromptVariant,
+        constraints: &str,
+    ) -> String {
         build_prompt(&PromptOptions {
             doc_name: "产品 A",
             nodes: &self.nodes,
@@ -93,7 +98,10 @@ fn receipt_protocol_has_no_agent_name_examples() {
     let prompt = fx.prompt(Some("run_x"), PromptVariant::Receipt);
     // 示例里写具体产品名，模型会照抄（WorkBuddy 回报成 Trae）——回执 Agent 名必须由 Agent 自报。
     for name in ["Trae", "Claude Code", "Codex"] {
-        assert!(!prompt.contains(name), "回执协议不得出现具体产品名示例：{name}");
+        assert!(
+            !prompt.contains(name),
+            "回执协议不得出现具体产品名示例：{name}"
+        );
     }
     assert!(prompt.contains("agent_name"), "agent_name 参数仍须出现");
     assert!(prompt.contains("不要照抄"), "必须显式禁止照抄占位符");
@@ -184,16 +192,28 @@ fn subtask_list_keeps_only_actionable_children() {
         all,
         children: HashMap::from([(
             "p1".to_string(),
-            vec!["c1".into(), "c2".into(), "c3".into(), "c4".into(), "c5".into()],
+            vec![
+                "c1".into(),
+                "c2".into(),
+                "c3".into(),
+                "c4".into(),
+                "c5".into(),
+            ],
         )]),
     };
     let prompt = fx.prompt(None, PromptVariant::Plain);
     assert!(prompt.contains("## 子任务（全部完成后本任务才算完成）"));
     assert!(prompt.contains("- [ ] 还没做的"), "待处理子任务必须列出");
-    assert!(prompt.contains("- [ ] 上次失败的"), "失败待重做的子任务仍要列出");
+    assert!(
+        prompt.contains("- [ ] 上次失败的"),
+        "失败待重做的子任务仍要列出"
+    );
     assert!(!prompt.contains("已做完的前置"), "已完成子任务不再复制");
     assert!(!prompt.contains("已完成待验收的"), "待验收子任务不再复制");
-    assert!(!prompt.contains("别的 Agent 正在做的"), "执行中的子任务不再复制");
+    assert!(
+        !prompt.contains("别的 Agent 正在做的"),
+        "执行中的子任务不再复制"
+    );
     assert!(!prompt.contains("- [x]"), "清单里不再出现已完成标记");
 }
 
@@ -289,7 +309,11 @@ fn multi_select_follows_tree_order_not_selection_order() {
     let list_b2 = prompt.find("- `b2` 增加错误码").expect("回执清单含 b2");
     assert!(list_a1 < list_b2);
     assert!(prompt.contains("运行 ID：`run_m`"));
-    assert_eq!(prompt.matches("运行 ID：`run_m`").count(), 1, "多选共用一个 run");
+    assert_eq!(
+        prompt.matches("运行 ID：`run_m`").count(),
+        1,
+        "多选共用一个 run"
+    );
 }
 
 #[test]
@@ -313,13 +337,21 @@ fn ancestor_selected_drops_descendant() {
     assert!(!prompt.contains("# 任务 1"), "单任务不编号");
     assert!(prompt.contains("# 任务：前端改造"));
     assert_eq!(prompt.matches("# 任务：").count(), 1, "只渲染一段");
-    assert!(prompt.contains("- [ ] 拆分登录表单"), "被丢弃的后代仍在父段子任务里");
+    assert!(
+        prompt.contains("- [ ] 拆分登录表单"),
+        "被丢弃的后代仍在父段子任务里"
+    );
 }
 
 #[test]
 fn duplicate_selection_ids_collapse() {
     let all = sibling_tree();
-    let selected = vec![all["a1"].clone(), all["a1"].clone(), all["b2"].clone(), all["b2"].clone()];
+    let selected = vec![
+        all["a1"].clone(),
+        all["a1"].clone(),
+        all["b2"].clone(),
+        all["b2"].clone(),
+    ];
     let ordered = normalize_selection(&selected, &all);
     let ids: Vec<&str> = ordered.iter().map(|n| n.id.as_str()).collect();
     assert_eq!(ids, ["a1", "b2"]);
@@ -347,7 +379,10 @@ fn custom_constraints_replace_default_lines() {
         assert!(prompt.contains("## 约束"), "约束段标题固定");
         assert!(prompt.contains("- 改动前先跑一遍现有测试"));
         assert!(prompt.contains("- 不要升级依赖版本"));
-        assert!(!prompt.contains("不要执行 `git commit`"), "默认条目必须被整体替换");
+        assert!(
+            !prompt.contains("不要执行 `git commit`"),
+            "默认条目必须被整体替换"
+        );
     }
 }
 
@@ -356,7 +391,10 @@ fn custom_constraints_strip_user_bullets_and_blank_lines() {
     let fx = single();
     let custom = "- 第一条\n\n  * 第二条  \n• 第三条\n";
     let prompt = fx.prompt_with(None, PromptVariant::Plain, custom);
-    assert!(prompt.contains("- 第一条\n- 第二条\n- 第三条\n"), "统一成 `- ` 前缀");
+    assert!(
+        prompt.contains("- 第一条\n- 第二条\n- 第三条\n"),
+        "统一成 `- ` 前缀"
+    );
     assert!(!prompt.contains("- -"), "不得出现双重列表符号");
     assert!(!prompt.contains("- •"));
 }
@@ -371,14 +409,20 @@ fn blank_constraints_fall_back_to_default() {
             1,
             "约束段只能出现一次（空文本回落默认）"
         );
-        assert!(prompt.contains("- 完成后用不超过 5 行总结"), "空文本使用内置默认");
+        assert!(
+            prompt.contains("- 完成后用不超过 5 行总结"),
+            "空文本使用内置默认"
+        );
     }
 }
 
 #[test]
 fn normalize_constraints_trims_edges_and_keeps_indent() {
     use super::normalize_constraints;
-    assert_eq!(normalize_constraints("\r\n  a  \r\n    b\r\n\r\n"), "  a\n    b");
+    assert_eq!(
+        normalize_constraints("\r\n  a  \r\n    b\r\n\r\n"),
+        "  a\n    b"
+    );
     assert_eq!(
         normalize_constraints("  "),
         DEFAULT_PROMPT_CONSTRAINTS,

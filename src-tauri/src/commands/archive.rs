@@ -3,9 +3,9 @@
 
 use tauri::State;
 
+use crate::AppState;
 use crate::error::AppResult;
 use crate::model::{ArchiveItem, DocIndex};
-use crate::AppState;
 
 /// 归档文档：写入 `archivedAt`；已归档 / 已随目录归档时幂等返回。
 #[tauri::command]

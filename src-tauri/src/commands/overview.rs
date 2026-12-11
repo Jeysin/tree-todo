@@ -2,11 +2,11 @@
 
 use tauri::State;
 
+use crate::AppState;
 use crate::error::AppResult;
 use crate::stats::{
     DayDetailItem, DayDetailKind, OverviewQuery, OverviewResponse, OverviewScope, RebuildResult,
 };
-use crate::AppState;
 
 /// 总览聚合：范围查询 + KPI + 连续天数。返回前会 flush（读己之写）。
 #[tauri::command]
@@ -25,7 +25,9 @@ pub fn get_overview_day(
     scope: OverviewScope,
     kind: Option<DayDetailKind>,
 ) -> AppResult<Vec<DayDetailItem>> {
-    state.stats.day_detail(&date, &scope, kind.unwrap_or_default())
+    state
+        .stats
+        .day_detail(&date, &scope, kind.unwrap_or_default())
 }
 
 /// 今天的叶子完成数（侧栏徽标）。

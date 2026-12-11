@@ -1,7 +1,7 @@
 //! 执行状态的物化投影（docs/06 §7.3）。
 //! 唯一写入口：所有 run 状态变化都必须调用 sync_run，保证 nodes.exec_* 与 runs 一致。
 
-use rusqlite::{params, Connection, Transaction};
+use rusqlite::{Connection, Transaction, params};
 
 use crate::error::AppResult;
 use crate::model::{ExecDetail, ExecState, NodeExecution, RunStatus};
@@ -62,7 +62,9 @@ pub fn sync_run(tx: &Transaction<'_>, run_id: &str) -> AppResult<()> {
     let finished = run.finished_at.clone();
     let duration = run.duration_ms;
     for rn in nodes {
-        if rn.review != "pending" || matches!(run.status, RunStatus::Reviewed | RunStatus::Cancelled) {
+        if rn.review != "pending"
+            || matches!(run.status, RunStatus::Reviewed | RunStatus::Cancelled)
+        {
             clear_owned(tx, &rn.node_id, run_id)?;
             continue;
         }
