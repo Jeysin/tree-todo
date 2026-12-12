@@ -200,8 +200,8 @@ pub fn run() {
                 win = win.decorations(false).shadow(true);
             }
             // Windows：WebView2 默认禁止捏合缩放（wry 把它绑在 zoom_hotkeys_enabled 上）。
-            // 创建时先打开，保证首次导航前手势通道就是通的；整页 Ctrl+滚轮缩放在
-            // gesture::install 里再单独关掉，避免缩掉整个界面。
+            // 创建时先打开，保证首次导航前手势通道就是通的；整页缩放由前端拦截，
+            // 画布自己处理 ctrl+wheel。
             #[cfg(windows)]
             {
                 win = win.zoom_hotkeys_enabled(true);

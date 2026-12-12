@@ -12,7 +12,9 @@
 /// 安装当前平台的捏合手势桥接。macOS 原生支持，无需处理。
 #[cfg(windows)]
 pub fn install(window: &tauri::WebviewWindow) {
-    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings5;
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2Settings3, ICoreWebView2Settings5,
+    };
     use windows_core::Interface;
 
     let result = window.with_webview(|webview| {
@@ -23,8 +25,14 @@ pub fn install(window: &tauri::WebviewWindow) {
             (|| -> windows_core::Result<()> {
                 let core = controller.CoreWebView2()?;
                 let settings = core.Settings()?;
-                // 保持整页 Ctrl+滚轮缩放关闭：ctrl+wheel 交给画布自己处理。
-                settings.SetIsZoomControlEnabled(false)?;
+                // 触控板捏合在 Windows 上走的是「带 Ctrl 的滚轮」链路，
+                // 必须保留 zoom control 打开，否则浏览器进程会直接吞掉手势；
+                // 真正的整页缩放由前端在画布之外 preventDefault 拦住。
+                settings.SetIsZoomControlEnabled(true)?;
+                if let Ok(settings3) = settings.cast::<ICoreWebView2Settings3>() {
+                    // 关掉浏览器级快捷键（Ctrl+±/Ctrl+0 等），避免绕过前端拦截缩放整页。
+                    settings3.SetAreBrowserAcceleratorKeysEnabled(false)?;
+                }
                 if let Ok(pinch) = settings.cast::<ICoreWebView2Settings5>() {
                     pinch.SetIsPinchZoomEnabled(true)?;
                 }
