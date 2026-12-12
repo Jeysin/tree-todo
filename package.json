@@ -1,7 +1,7 @@
 {
   "name": "tree-todo",
   "private": true,
-  "version": "2.3.0",
+  "version": "2.3.1",
   "description": "树形待办 —— 让待办像脑图一样生长",
   "type": "module",
   "scripts": {

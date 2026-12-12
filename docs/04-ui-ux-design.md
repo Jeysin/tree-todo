@@ -180,6 +180,8 @@
 
 > macOS 相应替换为 `Cmd`；`Ctrl` 一律映射 `⌘`，行为一致。
 
+> 触控板双指捏合（v2.3.1）：三端一致，均以手势中心为锚点缩放画布。Windows / Linux 由 Rust 侧补齐与 macOS 相同的 ctrl+wheel 映射（`src-tauri/src/gesture.rs`），画布之外捏合不触发整页缩放。
+
 ## 6. 可访问性基线
 
 - 所有交互元素可 Tab 聚焦（编辑态外），焦点环可见；

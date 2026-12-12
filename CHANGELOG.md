@@ -3,6 +3,15 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [2.3.1] — 2026-12-12
+
+### 修复
+
+- **触控板双指捏合三端一致**：此前只有 macOS 能捏合缩放脑图——WKWebView 原生把捏合映射成 ctrl+wheel；Windows 侧 wry 把 WebView2 的 `IsPinchZoomEnabled` 绑在 `zoom_hotkeys_enabled`（默认 false）上，手势在浏览器层就被丢弃；Linux 侧 WebKitGTK 的捏合是原生整页缩放，不经过 DOM。现在两端都补齐成与 macOS 同一链路：Windows 强制保留 WebView2 缩放管线（捏合走「带 Ctrl 的滚轮」），Linux 拦截 GDK `TouchpadPinch` 后折算成 ctrl+wheel 派发给页面，缩放锚点为手势中心。
+  - 新增 `src-tauri/src/gesture.rs`：按平台安装捏合桥接（macOS 空实现），方案见 `docs/03-feature-design.md` §2.3。
+  - 前端在 `capture` 阶段拦截 `Ctrl/⌘ + wheel` 的默认行为，且只在 `.mind-map-container` 内放行：捏合不再缩放整个界面（侧边栏 / 对话框跟着变大变小），与 macOS 体验对齐。
+  - Windows 另关掉浏览器级快捷键（Ctrl+±/Ctrl+0），避免绕过画布拦截缩放整页。
+
 ## [2.3.0] — 2026-12-12
 
 ### 新增
@@ -184,6 +193,7 @@ AI Agent 协同改为「复制 Prompt + MCP 回执」，不再由应用主动派
 - 节点 checkbox 与文本同行并相对节点垂直居中，长文本不再把 checkbox 挤到单独一行。
 - 平铺视图改为左右双栏、各自独立滚动，充分利用宽屏空间。
 
+[2.3.1]: https://github.com/Jeysin/tree-todo/releases/tag/v2.3.1
 [2.3.0]: https://github.com/Jeysin/tree-todo/releases/tag/v2.3.0
 [2.2.0]: https://github.com/Jeysin/tree-todo/releases/tag/v2.2.0
 [2.1.0]: https://github.com/Jeysin/tree-todo/releases/tag/v2.1.0
