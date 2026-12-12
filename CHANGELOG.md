@@ -23,6 +23,7 @@
 
 ### 修复
 
+- **触控板平移方向不统一**：树形画布的双指平移改为统一的「自然（Mac 风）」——双指往哪边，画布就往哪边；Rust 侧读取系统滚动方向（Windows 注册表 / macOS defaults / Linux gsettings）后自动归一，读不到时按平台默认值兜底。设置页新增「手势」区块，可切「跟随系统」，并提供「水平 / 垂直方向反向」开关修正个别触控板驱动只反转单个轴的问题。
 - **Gitee 镜像无法在 GitHub Actions 里跑**：v2.1.0 发布时 `publish-gitee` job 跑了 40 分钟撞超时被取消，Gitee 上只留下一个 1KB 的 `latest.json`。时间线显示 109MB 产物从 GitHub 下载只用了 10 秒，之后 39 分钟连一个 4.58MB 的 `.rpm` 都没传完（折算 <2KB/s）——海外 runner 到 gitee.com 的上传会被跨境链路卡住，加超时、加重试、换 `curl` 都无效。v1.0.0 / v2.0.0 的 Gitee 附件其实一直是本机补传的，这条自动路径从未验证过。
   - `release.yml` 移除 `publish-gitee` job，并删除从未跑通的 `gitee-mirror.yml`；Gitee 镜像改为发版后本机执行 `pnpm release:gitee --tag vX.Y.Z`（国内出口同一批 109MB 约 20 秒）。
   - `scripts/gitee-release.mjs`：每次上传加 20 分钟硬超时（原来链路卡住会无限期挂着），并打印每个附件的耗时与速率，用于区分「慢」与「卡住」；失败提示补充「重跑幂等，只补缺的部分」。

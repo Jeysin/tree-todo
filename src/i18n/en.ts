@@ -473,10 +473,21 @@ export const EN: Record<string, string> = {
     'Appearance, Prompt constraints, MCP integration, and data maintenance.',
   '外观、语言、Prompt 约束、MCP 集成与数据维护。':
     'Appearance, language, Prompt constraints, MCP integration, and data maintenance.',
+  '外观、手势、语言、Prompt 约束、MCP 集成、数据备份与数据维护。':
+    'Appearance, gestures, language, Prompt constraints, MCP integration, backups, and data maintenance.',
   '外观': 'Appearance',
   '跟随系统': 'System',
   '浅色': 'Light',
   '深色': 'Dark',
+  '手势': 'Gestures',
+  '触控板平移方向': 'Trackpad pan direction',
+  '自然（Mac 风）': 'Natural (Mac-style)',
+  '自然：双指往哪边移动，画布就往哪边（Mac 风），会按系统滚动方向自动校正；「跟随系统」则沿用系统滚动的默认方向。':
+    'Natural: the canvas follows your fingers (Mac-style), adjusted for your system scroll direction; "Follow system" keeps the system scroll convention.',
+  '水平方向反向': 'Invert horizontal pan',
+  '垂直方向反向': 'Invert vertical pan',
+  '个别触控板驱动会把某个轴单独反向；按实际表现打开对应开关。':
+    'Some touchpad drivers reverse a single axis; turn on the matching switch based on what you see.',
   '通用 JSON': 'Generic JSON',
   '语言': 'Language',
   '界面语言': 'Interface language',
@@ -590,8 +601,6 @@ export const EN: Record<string, string> = {
   '昨天 {time}': 'Yesterday {time}',
 
   // ── WebDAV 数据备份与恢复（docs/14）──
-  '外观、语言、Prompt 约束、MCP 集成、数据备份与数据维护。':
-    'Appearance, language, Prompt constraints, MCP integration, backups, and data maintenance.',
   '数据备份': 'Data backup',
   '启用自动备份': 'Enable automatic backup',
   'WebDAV 地址': 'WebDAV URL',

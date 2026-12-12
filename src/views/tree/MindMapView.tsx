@@ -13,6 +13,7 @@ import { localizedError, t, useLang } from '../../i18n';
 import { ipc } from '../../ipc';
 import type { Affected as TodoAffected, TodoNode } from '../../ipc/types';
 import { execLabel } from '../../lib/exec';
+import { osNaturalScroll, panDelta } from '../../lib/panGesture';
 import { useRunStore } from '../../stores/runStore';
 import { useTodoStore } from '../../stores/todoStore';
 import { setMindMapControls } from './mindmapApi';
@@ -32,6 +33,7 @@ import {
   loadViewport,
   readViewport,
   saveViewport,
+  zoomByWheel,
 } from './mindmapViewport';
 import { SearchBar } from './SearchBar';
 
@@ -546,6 +548,32 @@ export function MindMapView() {
       theme: THEME,
       scaleMin: 0.1,
       scaleMax: 4,
+      /**
+       * 接管滚轮：Mind Elixir 默认是 move(-deltaX, -deltaY)，方向完全跟随系统滚动设置。
+       * 产品要求多端统一「自然（Mac 风）」——画布跟随手指，因此由 panDelta 按偏好换算；
+       * Ctrl / ⌘ + 滚轮仍走内置的按光标缩放。
+       */
+      handleWheel: e => {
+        const m = mindRef.current;
+        if (!m) return;
+        if (e.ctrlKey || e.metaKey) {
+          zoomByWheel(m, e);
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+        const st = useTodoStore.getState();
+        const { dx, dy } = panDelta(e, {
+          mode: st.panMode,
+          osNatural: osNaturalScroll(),
+          invertX: st.invertPanX,
+          invertY: st.invertPanY,
+        });
+        if (m.move(dx, dy)) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      },
     });
     mindRef.current = mind;
     docIdRef.current = useTodoStore.getState().currentDocId;

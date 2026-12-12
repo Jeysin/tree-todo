@@ -73,6 +73,24 @@ export function saveViewport(docId: string | null, viewport: MindViewport | null
 }
 
 /**
+ * Ctrl / ⌘ + 滚轮缩放：Mind Elixir 默认 wheel handler 被接管后需要自己补上。
+ * 公式与 5.15.1 内部实现一致（按 deltaMode 换算像素，再按光标位置缩放）。
+ */
+export function zoomByWheel(mind: MindElixir, e: WheelEvent): void {
+  const raw =
+    e.deltaMode === WheelEvent.DOM_DELTA_LINE
+      ? e.deltaY * 40
+      : e.deltaMode === WheelEvent.DOM_DELTA_PAGE
+        ? e.deltaY * (mind.container.clientHeight || window.innerHeight)
+        : e.deltaY;
+  const step = Math.max(
+    -mind.scaleSensitivity,
+    Math.min(mind.scaleSensitivity, (-raw / 10) * mind.scaleSensitivity),
+  );
+  if (step !== 0) mind.scale(mind.scaleVal + step, { x: e.clientX, y: e.clientY });
+}
+
+/**
  * 应用视口。viewport 为 null 表示「新文档默认视图」：缩放 100% + 根节点居中。
  * 先走一次 toCenter：它会把 transform-origin 校正到当前文档根节点的中心
  * （不同文档根节点宽度不同，复用实例时 origin 会残留上一个文档的值），

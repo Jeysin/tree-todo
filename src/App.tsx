@@ -13,6 +13,7 @@ import { RunDrawer } from './components/RunDrawer';
 import { UpdateDialog } from './components/UpdateDialog';
 import { useLang, useT } from './i18n';
 import { ipc } from './ipc';
+import { setOsNaturalScroll } from './lib/panGesture';
 import { IS_MAC } from './lib/platform';
 import { initBackupEvents } from './stores/backupStore';
 import { useOverviewStore } from './stores/overviewStore';
@@ -50,6 +51,17 @@ function App() {
     void refreshClipboard();
     void useOverviewStore.getState().refreshToday();
   }, [loadDocuments, loadTree, loadTrash, loadArchive, refreshClipboard]);
+
+  // 系统滚动方向（触控板自然滚动）：启动读取一次，窗口重新获得焦点时刷新，
+  // 用户可能在系统设置里改了方向（docs/03 §2.3）。
+  useEffect(() => {
+    const refresh = () => {
+      void ipc.getOsScrollNatural().then(setOsNaturalScroll).catch(() => {});
+    };
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, []);
 
   // 语言（含系统时区推断出的默认值）同步到原生菜单；设置页切换后也会重建菜单。
   const lang = useLang();

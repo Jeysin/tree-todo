@@ -146,6 +146,11 @@ export const ipc = {
   ): Promise<FolderMeta> => invoke('move_folder', { id, parentId, position }),
   /** 应用设置（回收站保留天数等）。 */
   getSettings: (): Promise<AppSettings> => invoke('get_settings'),
+  /**
+   * 系统「滚动方向」是否为自然滚动（内容跟手）。
+   * 树形画布的「自然（Mac 风）」模式据此把 wheel delta 归一成手指方向。
+   */
+  getOsScrollNatural: (): Promise<boolean> => invoke('get_os_scroll_natural'),
   /** 修改回收站保留天数（0 = 不自动清理），并立即清理过期条目。 */
   setTrashRetentionDays: (days: number): Promise<AppSettings> =>
     invoke('set_trash_retention_days', { days }),

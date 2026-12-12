@@ -329,6 +329,7 @@ pub fn run() {
             commands::move_folder,
             commands::move_document,
             commands::get_settings,
+            commands::get_os_scroll_natural,
             commands::set_trash_retention_days,
             commands::set_prompt_constraints,
             commands::delete_folder,

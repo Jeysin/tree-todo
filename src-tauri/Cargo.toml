@@ -40,6 +40,10 @@ zip = { version = "9.3", default-features = false, features = ["deflate-flate2-z
 sha2 = "0.10"
 quick-xml = "0.42"
 
+# Windows 注册表读取：系统滚动方向（触控板自然滚动开关）。
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"
+
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
 codegen-units = 1

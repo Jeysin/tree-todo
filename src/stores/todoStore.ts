@@ -22,6 +22,7 @@ import type {
   TrashItem,
 } from '../ipc/types';
 import { isDocArchived } from '../lib/archive';
+import type { PanMode } from '../lib/panGesture';
 import { useOverviewStore } from './overviewStore';
 
 /** 文档层：换个文档就变的视图（顶栏 tab 组）。 */
@@ -57,6 +58,9 @@ export interface CreateRequest {
 const THEME_KEY = 'tree-todo.theme';
 const VIEW_STATE_KEY = 'tree-todo.viewState';
 const HIDE_DONE_PREFIX = 'tree-todo.hideDone.';
+const PAN_MODE_KEY = 'tree-todo.panMode';
+const INVERT_PAN_X_KEY = 'tree-todo.invertPanX';
+const INVERT_PAN_Y_KEY = 'tree-todo.invertPanY';
 
 function applyTheme(t: Theme) {
   const root = document.documentElement;
@@ -81,6 +85,39 @@ function initialTheme(): Theme {
  */
 const BOOT_THEME = initialTheme();
 applyTheme(BOOT_THEME);
+
+/** 触控板平移方向：默认自然（Mac 风），用户选择后落盘沿用。 */
+function initialPanMode(): PanMode {
+  try {
+    const v = localStorage.getItem(PAN_MODE_KEY);
+    if (v === 'natural' || v === 'system') return v;
+  } catch {
+    /* localStorage 不可用时回退自然 */
+  }
+  return 'natural';
+}
+
+/** 水平轴单独反向：修正个别触控板驱动把左右单独反过来。 */
+function initialInvertPanX(): boolean {
+  try {
+    return localStorage.getItem(INVERT_PAN_X_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** 垂直轴单独反向：修正个别设备的方向识别偏差。 */
+function initialInvertPanY(): boolean {
+  try {
+    return localStorage.getItem(INVERT_PAN_Y_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+const BOOT_PAN_MODE = initialPanMode();
+const BOOT_INVERT_PAN_X = initialInvertPanX();
+const BOOT_INVERT_PAN_Y = initialInvertPanY();
 
 /** 上次停留的页面（docs/10 §3.6）：重启后直接回到这里，而不是固定回文档树。 */
 interface ViewState {
@@ -196,6 +233,12 @@ interface TodoState {
   /** 进入设置页之前所在的视图（设置页「返回」按钮用）。 */
   previousViewMode: ViewMode;
   theme: Theme;
+  /** 触控板双指平移方向：自然（画布跟手）/ 跟随系统。 */
+  panMode: PanMode;
+  /** 仅水平轴反向（个别触控板驱动只反左右）。 */
+  invertPanX: boolean;
+  /** 仅垂直轴反向（个别设备方向识别偏差）。 */
+  invertPanY: boolean;
   selectedId: string | null;
   /** 多选集合（树形视图 Ctrl/⌘ 点选、Shift 范围选、框选）；selectedId 是其中的主节点。 */
   selectedIds: string[];
@@ -270,6 +313,9 @@ interface TodoState {
   removeSelection: (ids: string[]) => void;
   setViewMode: (m: ViewMode) => void;
   setTheme: (t: Theme) => void;
+  setPanMode: (m: PanMode) => void;
+  setInvertPanX: (value: boolean) => void;
+  setInvertPanY: (value: boolean) => void;
   setSearchOpen: (open: boolean) => void;
   setHideDone: (value: boolean) => void;
   requestCreate: (parentId: string | null, position?: number | null) => void;
@@ -324,6 +370,9 @@ export const useTodoStore = create<TodoState>((set, get) => ({
 
   ...BOOT_VIEW,
   theme: BOOT_THEME,
+  panMode: BOOT_PAN_MODE,
+  invertPanX: BOOT_INVERT_PAN_X,
+  invertPanY: BOOT_INVERT_PAN_Y,
   selectedId: null,
   selectedIds: [],
   flashId: null,
@@ -996,6 +1045,30 @@ export const useTodoStore = create<TodoState>((set, get) => ({
       /* 忽略持久化失败 */
     }
     set({ theme: t });
+  },
+  setPanMode(m) {
+    try {
+      localStorage.setItem(PAN_MODE_KEY, m);
+    } catch {
+      /* 忽略持久化失败 */
+    }
+    set({ panMode: m });
+  },
+  setInvertPanX(value) {
+    try {
+      localStorage.setItem(INVERT_PAN_X_KEY, value ? '1' : '0');
+    } catch {
+      /* 忽略持久化失败 */
+    }
+    set({ invertPanX: value });
+  },
+  setInvertPanY(value) {
+    try {
+      localStorage.setItem(INVERT_PAN_Y_KEY, value ? '1' : '0');
+    } catch {
+      /* 忽略持久化失败 */
+    }
+    set({ invertPanY: value });
   },
   setSearchOpen(open) {
     set({ searchOpen: open });

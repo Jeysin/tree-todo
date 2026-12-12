@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   CloudUpload,
   FolderCog,
+  Hand,
   Keyboard,
   Languages,
   MessageSquareText,
@@ -27,6 +28,12 @@ const THEME_KEYS = [
   { value: 'system', label: '跟随系统' },
   { value: 'light', label: '浅色' },
   { value: 'dark', label: '深色' },
+] as const;
+
+/** 触控板平移方向（docs/03 §2.3）：默认自然（Mac 风）。 */
+const PAN_MODE_KEYS = [
+  { value: 'natural', label: '自然（Mac 风）' },
+  { value: 'system', label: '跟随系统' },
 ] as const;
 
 /** 一键复制 MCP 配置的目标（docs/06 v2 §4.4）。 */
@@ -101,6 +108,12 @@ export function SettingsView() {
   const lang = useLang();
   const theme = useTodoStore(s => s.theme);
   const setTheme = useTodoStore(s => s.setTheme);
+  const panMode = useTodoStore(s => s.panMode);
+  const setPanMode = useTodoStore(s => s.setPanMode);
+  const invertPanX = useTodoStore(s => s.invertPanX);
+  const setInvertPanX = useTodoStore(s => s.setInvertPanX);
+  const invertPanY = useTodoStore(s => s.invertPanY);
+  const setInvertPanY = useTodoStore(s => s.setInvertPanY);
   const showToast = useTodoStore(s => s.showToast);
   const previousViewMode = useTodoStore(s => s.previousViewMode);
   const setViewMode = useTodoStore(s => s.setViewMode);
@@ -409,7 +422,7 @@ export function SettingsView() {
           <div>
             <h1 className="text-lg font-medium text-primary">{t('设置')}</h1>
             <p className="text-xs text-muted mt-1">
-              {t('外观、语言、Prompt 约束、MCP 集成、数据备份与数据维护。')}
+              {t('外观、手势、语言、Prompt 约束、MCP 集成、数据备份与数据维护。')}
             </p>
           </div>
           <button
@@ -440,6 +453,83 @@ export function SettingsView() {
                 {t(item.label)}
               </button>
             ))}
+          </div>
+        </section>
+
+        <section>
+          <h2 className="text-[11px] font-medium text-muted uppercase tracking-wider mb-2 flex items-center gap-1.5">
+            <Hand className="w-3.5 h-3.5" /> {t('手势')}
+          </h2>
+          <div className="rounded-lg border border-border bg-surface p-3 space-y-3">
+            <div className="space-y-1">
+              <div className="text-xs text-primary">{t('触控板平移方向')}</div>
+              <div className="flex gap-2">
+                {PAN_MODE_KEYS.map(item => (
+                  <button
+                    key={item.value}
+                    onClick={() => setPanMode(item.value)}
+                    className={[
+                      'h-8 px-3 rounded-md text-xs border transition-colors',
+                      panMode === item.value
+                        ? 'border-accent bg-accent/10 text-accent'
+                        : 'border-border text-muted hover:text-primary',
+                    ].join(' ')}
+                  >
+                    {t(item.label)}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <p className="text-[11px] text-muted/70 leading-4">
+              {t('自然：双指往哪边移动，画布就往哪边（Mac 风），会按系统滚动方向自动校正；「跟随系统」则沿用系统滚动的默认方向。')}
+            </p>
+            <div className="space-y-2 pt-2 border-t border-border/60">
+              <div className="flex items-center gap-3">
+                <div className="min-w-0 flex-1 text-xs text-primary">{t('水平方向反向')}</div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={invertPanX}
+                  aria-label={t('水平方向反向')}
+                  onClick={() => setInvertPanX(!invertPanX)}
+                  className={[
+                    'relative w-9 h-5 rounded-full transition-colors shrink-0',
+                    invertPanX ? 'bg-accent' : 'bg-border',
+                  ].join(' ')}
+                >
+                  <span
+                    className={[
+                      'absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform',
+                      invertPanX ? 'translate-x-4' : '',
+                    ].join(' ')}
+                  />
+                </button>
+              </div>
+              <div className="flex items-center gap-3">
+                <div className="min-w-0 flex-1 text-xs text-primary">{t('垂直方向反向')}</div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={invertPanY}
+                  aria-label={t('垂直方向反向')}
+                  onClick={() => setInvertPanY(!invertPanY)}
+                  className={[
+                    'relative w-9 h-5 rounded-full transition-colors shrink-0',
+                    invertPanY ? 'bg-accent' : 'bg-border',
+                  ].join(' ')}
+                >
+                  <span
+                    className={[
+                      'absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform',
+                      invertPanY ? 'translate-x-4' : '',
+                    ].join(' ')}
+                  />
+                </button>
+              </div>
+              <p className="text-[11px] text-muted/70 leading-4">
+                {t('个别触控板驱动会把某个轴单独反向；按实际表现打开对应开关。')}
+              </p>
+            </div>
           </div>
         </section>
 
