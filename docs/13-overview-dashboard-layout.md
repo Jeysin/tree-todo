@@ -1,7 +1,7 @@
 # 13 · 总览页宽屏布局重构与每日任务柱状图 · 技术方案
 
 > **状态**：**已实现，并通过 2026-12-09 实机截图 / 点击验收**（记录见 §12）。
-> **目标版本**：下一 minor（与 v2.2 归档功能之后的迭代）。
+> **目标版本**：v2.2.0（已随 v2.2.0 发布）。
 > **前置阅读**：`10-calendar-heatmap-design.md`（总览与热力图现状）、`04-ui-ux-design.md`（布局与视觉 token）、`AGENTS.md`（叶子口径红线）。
 > **涉及代码**：`src/views/overview/*`、`src/stores/overviewStore.ts`、`src/ipc/*`、`src/lib/heatmap.ts`、`src-tauri/src/{global_db,stats}.rs`、`src-tauri/src/commands/overview.rs`。
 
