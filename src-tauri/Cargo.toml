@@ -41,8 +41,15 @@ sha2 = "0.10"
 quick-xml = "0.42"
 
 # Windows 注册表读取：系统滚动方向（触控板自然滚动开关）。
+# 触控板捏合缩放（gesture.rs）：Windows 需要直接改 WebView2 的 Settings。
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"
+webview2-com = "0.39"
+windows-core = "0.62"
+
+# 触控板捏合缩放（gesture.rs）：Linux 需要拦截 WebKitGTK 的 GDK 手势事件。
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.18"
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

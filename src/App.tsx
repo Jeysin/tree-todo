@@ -220,6 +220,20 @@ function App() {
     return () => window.removeEventListener('keydown', onKey, true);
   }, [t]);
 
+  // Ctrl/Cmd + 滚轮（含触控板捏合）只在脑图内部生效。
+  // Windows 打开 WebView2 捏合后，手势默认会缩放整个页面；阻止画布之外的默认行为，
+  // 与 macOS「只有画布缩放」的体验对齐。
+  useEffect(() => {
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      const target = e.target;
+      if (target instanceof Element && target.closest('.mind-map-container')) return;
+      e.preventDefault();
+    };
+    window.addEventListener('wheel', onWheel, { passive: false, capture: true });
+    return () => window.removeEventListener('wheel', onWheel, { capture: true });
+  }, []);
+
   if (!loaded) {
     return (
       <div className="h-full flex items-center justify-center text-sm text-muted">{t('加载中…')}</div>

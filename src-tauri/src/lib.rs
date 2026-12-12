@@ -10,6 +10,7 @@ mod clipboard;
 mod commands;
 mod db;
 mod error;
+mod gesture;
 mod global_db;
 mod history;
 mod model;
@@ -198,6 +199,13 @@ pub fn run() {
             {
                 win = win.decorations(false).shadow(true);
             }
+            // Windows：WebView2 默认禁止捏合缩放（wry 把它绑在 zoom_hotkeys_enabled 上）。
+            // 创建时先打开，保证首次导航前手势通道就是通的；整页 Ctrl+滚轮缩放在
+            // gesture::install 里再单独关掉，避免缩掉整个界面。
+            #[cfg(windows)]
+            {
+                win = win.zoom_hotkeys_enabled(true);
+            }
             if let Ok(port) = std::env::var("TREE_TODO_CDP_PORT")
                 && let Ok(port) = port.trim().parse::<u32>()
                 && port > 0
@@ -206,7 +214,10 @@ pub fn run() {
                     "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port={port}"
                 ));
             }
-            win.build()?.show()?;
+            let window = win.build()?;
+            // 触控板捏合 -> 画布缩放（Windows / Linux；macOS 原生已支持）。
+            gesture::install(&window);
+            window.show()?;
 
             // Windows / Linux 不安装窗口内原生菜单栏：原生菜单无法与标题栏合并成一行，
             // 全局菜单由前端自绘标题栏承接；macOS 保留系统顶部菜单栏。

@@ -4434,6 +4434,7 @@ version = "2.3.0"
 dependencies = [
  "arboard",
  "chrono",
+ "gtk",
  "quick-xml",
  "reqwest",
  "rusqlite",
@@ -4450,6 +4451,8 @@ dependencies = [
  "thiserror 2.0.21",
  "tiny_http",
  "uuid",
+ "webview2-com",
+ "windows-core",
  "winreg 0.55.0",
  "zip",
 ]
