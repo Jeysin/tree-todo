@@ -3,7 +3,7 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [2.2.0] — 2026-12-11
+## [2.3.0] — 2026-12-12
 
 ### 新增
 
@@ -184,6 +184,7 @@ AI Agent 协同改为「复制 Prompt + MCP 回执」，不再由应用主动派
 - 节点 checkbox 与文本同行并相对节点垂直居中，长文本不再把 checkbox 挤到单独一行。
 - 平铺视图改为左右双栏、各自独立滚动，充分利用宽屏空间。
 
+[2.3.0]: https://github.com/Jeysin/tree-todo/releases/tag/v2.3.0
 [2.2.0]: https://github.com/Jeysin/tree-todo/releases/tag/v2.2.0
 [2.1.0]: https://github.com/Jeysin/tree-todo/releases/tag/v2.1.0
 [2.0.0]: https://github.com/Jeysin/tree-todo/releases/tag/v2.0.0
